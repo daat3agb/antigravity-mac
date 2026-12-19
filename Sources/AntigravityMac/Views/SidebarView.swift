@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// Pixel-faithful Official Antigravity Left Sidebar:
-/// + New Conversation white pill, Automations, Plugins, Powertools,
+/// + New Conversation white pill, Automations, Plugins,
 /// clean Pinned / Running / Idle ▾ (+ Create New Project popover) thread list with right-aligned age,
 /// Show Less / Show More, and clean Settings pinned at bottom.
 struct SidebarView: View {
@@ -75,7 +75,6 @@ struct SidebarView: View {
 
                 sidebarTopNavRow(section: .automations)
                 sidebarTopNavRow(section: .plugins)
-                sidebarTopNavRow(section: .powertools)
             }
             .padding(.horizontal, 10)
             .padding(.top, 8)

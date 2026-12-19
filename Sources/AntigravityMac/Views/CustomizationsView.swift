@@ -21,10 +21,14 @@ struct CustomizationsView: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.agyPalette) var palette
     @State private var topTab: Int = 0 // 0 = Marketplace, 1 = Installed
-    @State private var installedSubTab: Int = 0 // 0 = Plugins, 1 = MCP, 2 = Skills/Rules, 3 = Agents
+    @State private var expandPluginsSection: Bool = true
+    @State private var expandSkillsSection: Bool = false
+    @State private var expandAgentsSection: Bool = false
+    @State private var expandMCPSection: Bool = false
     @State private var searchText: String = ""
     @State private var selectedCategoryFilter: String = "All"
     @State private var selectedFeaturedIndex: Int = 0
+    @State private var showCreatePluginSheet = false
     @State private var showAddMCPSheet = false
     @State private var showRawMCP = false
     @State private var rawMCPDraft = ""
@@ -170,7 +174,7 @@ struct CustomizationsView: View {
                     .cornerRadius(9)
                 }
 
-                // Full-width Search Bar + Filter Icon
+                // Full-width Search Bar (+ Filter Icon on Marketplace only, matching official Installed screenshot)
                 HStack(spacing: 8) {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
@@ -191,24 +195,27 @@ struct CustomizationsView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(palette.surface)
-                    .cornerRadius(9)
+                    .cornerRadius(99)
+                    .overlay(RoundedRectangle(cornerRadius: 99).stroke(palette.hairline, lineWidth: 1))
 
-                    Menu {
-                        Button("All Categories") { selectedCategoryFilter = "All" }
-                        Divider()
-                        ForEach(categories, id: \.self) { cat in
-                            Button(cat) { selectedCategoryFilter = cat }
+                    if topTab == 0 {
+                        Menu {
+                            Button("All Categories") { selectedCategoryFilter = "All" }
+                            Divider()
+                            ForEach(categories, id: \.self) { cat in
+                                Button(cat) { selectedCategoryFilter = cat }
+                            }
+                        } label: {
+                            Image(systemName: "line.3.horizontal.decrease")
+                                .font(.system(size: 12))
+                                .foregroundColor(selectedCategoryFilter == "All" ? palette.textSecondary : palette.accent)
+                                .frame(width: 34, height: 34)
+                                .background(palette.surface)
+                                .cornerRadius(9)
                         }
-                    } label: {
-                        Image(systemName: "line.3.horizontal.decrease")
-                            .font(.system(size: 12))
-                            .foregroundColor(selectedCategoryFilter == "All" ? palette.textSecondary : palette.accent)
-                            .frame(width: 34, height: 34)
-                            .background(palette.surface)
-                            .cornerRadius(9)
+                        .menuStyle(.borderlessButton)
+                        .frame(width: 34)
                     }
-                    .menuStyle(.borderlessButton)
-                    .frame(width: 34)
                 }
 
                 if topTab == 0 {
@@ -230,6 +237,36 @@ struct CustomizationsView: View {
         }
         .onChange(of: appState.rawMCPConfigJSON) { newVal in
             rawMCPDraft = newVal
+        }
+        .sheet(isPresented: $showCreatePluginSheet) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Install or Create Plugin").font(.headline)
+                Text("Enter a plugin marketplace slug, GitHub repository URL, or local plugin directory path:")
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+                TextField("e.g. firebase, notion, or /path/to/plugin", text: $pluginInstallTarget)
+                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    Button("Choose Folder...") {
+                        if let url = NativeFilePicker.chooseDirectory(title: "Select Local Plugin Directory") {
+                            pluginInstallTarget = url.path
+                        }
+                    }
+                    Spacer()
+                    Button("Cancel") { showCreatePluginSheet = false }
+                    Button("Install") {
+                        let t = pluginInstallTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !t.isEmpty else { return }
+                        pluginInstallTarget = ""
+                        showCreatePluginSheet = false
+                        installPluginTarget(t, displayName: URL(fileURLWithPath: t).lastPathComponent)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(pluginInstallTarget.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isBusy)
+                }
+            }
+            .padding(20)
+            .frame(width: 440)
         }
         .sheet(isPresented: $showAddMCPSheet) {
             AddMCPServerSheet { cfg in
@@ -429,91 +466,235 @@ struct CustomizationsView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Installed Tab
+    // MARK: - Installed Tab (Exact Match to Official Screenshot: 4 Collapsible Accordion Sections!)
 
-    private var installedBody: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Picker("", selection: $installedSubTab) {
-                    Text("Plugins (\(appState.plugins.count))").tag(0)
-                    Text("MCP Servers (\(appState.mcpServers.count))").tag(1)
-                    Text("Skills & Rules (\(appState.localCustomizations.count))").tag(2)
-                    Text("Agents").tag(3)
-                }
-                .pickerStyle(.segmented)
-
-                Button(action: { Task { await appState.refreshCustomizations() } }) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 12))
-                        .foregroundColor(palette.textSecondary)
-                }
-                .buttonStyle(.plain)
-            }
-
-            switch installedSubTab {
-            case 0: installedPluginsSection
-            case 1: mcpServersSection
-            case 2: localSkillsSection
-            default: customAgentsSection
-            }
-        }
+    private var customAgentsCount: Int {
+        let lines = appState.customAgentsOutput
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.lowercased().hasPrefix("no ") && !$0.lowercased().hasPrefix("available") }
+        return lines.count
     }
 
-    private var installedPluginsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                TextField("Install plugin by name, marketplace slug, or path...", text: $pluginInstallTarget)
-                    .textFieldStyle(.roundedBorder)
-                Button("+ Install") {
-                    let t = pluginInstallTarget.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !t.isEmpty else { return }
-                    pluginInstallTarget = ""
-                    installPluginTarget(t, displayName: t)
+    private var filteredInstalledPlugins: [AgyPluginInfo] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if q.isEmpty { return appState.plugins }
+        return appState.plugins.filter { $0.name.lowercased().contains(q) || $0.description.lowercased().contains(q) }
+    }
+
+    private var filteredSkills: [LocalCustomizationFile] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if q.isEmpty { return appState.localCustomizations }
+        return appState.localCustomizations.filter { $0.name.lowercased().contains(q) || $0.category.lowercased().contains(q) }
+    }
+
+    private var filteredMCPServers: [MCPServerConfig] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if q.isEmpty { return appState.mcpServers }
+        return appState.mcpServers.filter { $0.name.lowercased().contains(q) || $0.commandOrURL.lowercased().contains(q) }
+    }
+
+    private var installedBody: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            // 1. Plugins (count) ⌄  ...  + Create
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    accordionHeader(
+                        title: "Plugins",
+                        count: filteredInstalledPlugins.count + 1, // +1 for Built-In Swarm
+                        expanded: $expandPluginsSection
+                    )
+                    Spacer()
+                    Button(action: { showCreatePluginSheet = true }) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus").font(.system(size: 11, weight: .regular))
+                            Text("Create").font(.system(size: 12.5, weight: .regular))
+                        }
+                        .foregroundColor(palette.textSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .agyHoverRow(isSelected: false, cornerRadius: 7)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(pluginInstallTarget.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isBusy)
+
+                if expandPluginsSection {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 18), GridItem(.flexible(), spacing: 18)], spacing: 10) {
+                        // Built-in Swarm tile (exact match to official Installed screenshot!)
+                        if searchText.trimmingCharacters(in: .whitespaces).isEmpty || "swarm".contains(searchText.lowercased()) {
+                            installedBuiltInSwarmRow
+                        }
+
+                        ForEach(filteredInstalledPlugins) { plugin in
+                            InstalledPluginCardRow(
+                                plugin: plugin,
+                                matchedCatalog: catalog.first(where: {
+                                    $0.installTarget.lowercased() == plugin.name.lowercased()
+                                        || $0.name.lowercased() == plugin.name.lowercased()
+                                }),
+                                iconView: AnyView(installedPluginIconView(for: plugin)),
+                                onToggle: {
+                                    Task {
+                                        let r = await appState.cliService.togglePlugin(agyBinary: appState.resolvedAgyBinary, name: plugin.name, enable: !plugin.enabled)
+                                        appState.showToast(r.exitCode == 0 ? "Updated \(plugin.name)" : r.stderr)
+                                        await appState.refreshCustomizations()
+                                    }
+                                },
+                                onUninstall: {
+                                    Task {
+                                        let r = await appState.cliService.uninstallPlugin(agyBinary: appState.resolvedAgyBinary, name: plugin.name)
+                                        appState.showToast(r.exitCode == 0 ? "Uninstalled \(plugin.name)" : r.stderr)
+                                        await appState.refreshCustomizations()
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
             }
 
-            if appState.plugins.isEmpty {
-                emptyBox("No plugins installed yet. Browse the Marketplace tab or install via slug above.")
-            } else {
-                ForEach(appState.plugins) { plugin in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(plugin.name).font(.system(size: 13, weight: .semibold)).foregroundColor(palette.textPrimary)
-                            if !plugin.description.isEmpty {
-                                Text(plugin.description).font(.system(size: 11.5)).foregroundColor(palette.textMuted)
-                            }
-                        }
-                        Spacer()
-                        Toggle("", isOn: Binding(
-                            get: { plugin.enabled },
-                            set: { en in
-                                Task {
-                                    let r = await appState.cliService.togglePlugin(agyBinary: appState.resolvedAgyBinary, name: plugin.name, enable: en)
-                                    appState.showToast(r.exitCode == 0 ? "Updated \(plugin.name)" : r.stderr)
-                                    await appState.refreshCustomizations()
-                                }
-                            }
-                        ))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
+            // 2. Skills & Rules (count) >
+            VStack(alignment: .leading, spacing: 10) {
+                accordionHeader(
+                    title: "Skills & Rules",
+                    count: filteredSkills.count,
+                    expanded: $expandSkillsSection
+                )
+                if expandSkillsSection {
+                    localSkillsSection
+                }
+            }
 
-                        Button(action: {
-                            Task {
-                                let r = await appState.cliService.uninstallPlugin(agyBinary: appState.resolvedAgyBinary, name: plugin.name)
-                                appState.showToast(r.exitCode == 0 ? "Uninstalled \(plugin.name)" : r.stderr)
-                                await appState.refreshCustomizations()
+            // 3. Custom Agents (count) >
+            VStack(alignment: .leading, spacing: 10) {
+                accordionHeader(
+                    title: "Custom Agents",
+                    count: customAgentsCount,
+                    expanded: $expandAgentsSection
+                )
+                if expandAgentsSection {
+                    customAgentsSection
+                }
+            }
+
+            // 4. MCP Servers (count) >
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    accordionHeader(
+                        title: "MCP Servers",
+                        count: filteredMCPServers.count,
+                        expanded: $expandMCPSection
+                    )
+                    Spacer()
+                    if expandMCPSection {
+                        Button(action: { showAddMCPSheet = true }) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "plus").font(.system(size: 11))
+                                Text("Add Server").font(.system(size: 12))
                             }
-                        }) {
-                            Image(systemName: "trash").foregroundColor(palette.red)
+                            .foregroundColor(palette.textSecondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .agyHoverRow(isSelected: false, cornerRadius: 7)
                         }
                         .buttonStyle(.plain)
                     }
-                    .padding(12)
-                    .background(palette.surface)
-                    .cornerRadius(10)
                 }
+                if expandMCPSection {
+                    mcpServersSection
+                }
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private func accordionHeader(title: String, count: Int, expanded: Binding<Bool>) -> some View {
+        Button(action: {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                expanded.wrappedValue.toggle()
+            }
+        }) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(palette.textPrimary)
+                Text("\(count)")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(palette.textSecondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(palette.surface)
+                    .cornerRadius(99)
+                Image(systemName: expanded.wrappedValue ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(palette.textMuted)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var installedBuiltInSwarmRow: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(Color(hex: 0xFEF3C7))
+                    .frame(width: 36, height: 36)
+                Image(systemName: "ant.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Color(hex: 0xD97706))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text("Swarm")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(palette.textPrimary)
+                    Text("Built In")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(palette.textSecondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(palette.surface)
+                        .cornerRadius(5)
+                }
+                Text("Unlock the power of agent swarms.")
+                    .font(.system(size: 12))
+                    .foregroundColor(palette.textMuted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Button(action: {
+                appState.startChatWithPrompt("/swarm ")
+            }) {
+                Image(systemName: "ellipsis")
+                    .rotationEffect(.degrees(90))
+                    .font(.system(size: 12))
+                    .foregroundColor(palette.textMuted)
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.plain)
+            .help("Start /swarm in a new conversation")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
+        .agyHoverRow(isSelected: false, cornerRadius: 10)
+    }
+
+    @ViewBuilder
+    private func installedPluginIconView(for plugin: AgyPluginInfo) -> some View {
+        if let cat = catalog.first(where: {
+            $0.installTarget.lowercased() == plugin.name.lowercased()
+                || $0.name.lowercased() == plugin.name.lowercased()
+        }) {
+            pluginIconTile(cat, size: 36)
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(palette.surface)
+                    .frame(width: 36, height: 36)
+                Image(systemName: "puzzlepiece.extension.fill")
+                    .font(.system(size: 15))
+                    .foregroundColor(plugin.enabled ? palette.accent : palette.textMuted)
             }
         }
     }
@@ -521,9 +702,8 @@ struct CustomizationsView: View {
     private var mcpServersSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Button("+ Add MCP Server") { showAddMCPSheet = true }
-                    .buttonStyle(.borderedProminent)
                 Toggle("Edit mcp_config.json", isOn: $showRawMCP)
+                    .font(.system(size: 12))
                 Spacer()
                 Button("Reveal Config") {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: appState.cliService.mcpConfigFilePath)])
@@ -534,7 +714,7 @@ struct CustomizationsView: View {
             if showRawMCP {
                 TextEditor(text: $rawMCPDraft)
                     .font(.system(size: 12, design: .monospaced))
-                    .frame(height: 220)
+                    .frame(height: 200)
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.hairline))
                 HStack {
                     Spacer()
@@ -549,10 +729,10 @@ struct CustomizationsView: View {
                     }
                     .buttonStyle(.borderedProminent)
                 }
-            } else if appState.mcpServers.isEmpty {
-                emptyBox("No MCP servers configured. Click '+ Add MCP Server' to add stdio or HTTP MCP servers.")
+            } else if filteredMCPServers.isEmpty {
+                emptyBox("No MCP servers configured. Click '+ Add Server' to add stdio or HTTP MCP servers.")
             } else {
-                ForEach(appState.mcpServers) { srv in
+                ForEach(filteredMCPServers) { srv in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(srv.name).font(.system(size: 13, weight: .semibold)).foregroundColor(palette.textPrimary)
@@ -595,11 +775,11 @@ struct CustomizationsView: View {
     }
 
     private var localSkillsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if appState.localCustomizations.isEmpty {
+        VStack(alignment: .leading, spacing: 6) {
+            if filteredSkills.isEmpty {
                 emptyBox("No local Skills, Rules, or Hooks found in ~/.gemini/antigravity-cli or current project.")
             } else {
-                ForEach(appState.localCustomizations) { file in
+                ForEach(filteredSkills) { file in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(file.name).font(.system(size: 12.5, weight: .medium)).foregroundColor(palette.textPrimary)
@@ -617,7 +797,7 @@ struct CustomizationsView: View {
     }
 
     private var customAgentsSection: some View {
-        Text(appState.customAgentsOutput.isEmpty ? "No custom agents output yet." : appState.customAgentsOutput)
+        Text(appState.customAgentsOutput.isEmpty ? "No custom agents configured." : appState.customAgentsOutput)
             .font(.system(size: 12, design: .monospaced))
             .foregroundColor(palette.textPrimary)
             .textSelection(.enabled)
@@ -694,6 +874,106 @@ struct CustomizationsView: View {
             }
             await appState.refreshCustomizations()
         }
+    }
+}
+
+private struct InstalledPluginCardRow: View {
+    @Environment(\.agyPalette) var palette
+    let plugin: AgyPluginInfo
+    let matchedCatalog: MarketplacePluginItem?
+    let iconView: AnyView
+    let onToggle: () -> Void
+    let onUninstall: () -> Void
+    @State private var showMenu = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            iconView
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(plugin.name)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(plugin.enabled ? palette.textPrimary : palette.textMuted)
+                        .lineLimit(1)
+                    if !plugin.enabled {
+                        Text("Disabled")
+                            .font(.system(size: 10))
+                            .foregroundColor(palette.textMuted)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(palette.surface)
+                            .cornerRadius(4)
+                    }
+                }
+                Text(plugin.description.isEmpty ? (matchedCatalog?.description ?? "Installed Antigravity plugin") : plugin.description)
+                    .font(.system(size: 12))
+                    .foregroundColor(palette.textMuted)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            Button(action: { showMenu.toggle() }) {
+                Image(systemName: "ellipsis")
+                    .rotationEffect(.degrees(90))
+                    .font(.system(size: 12))
+                    .foregroundColor(palette.textMuted)
+                    .frame(width: 24, height: 24)
+                    .agyHoverRow(isSelected: showMenu, cornerRadius: 6)
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showMenu, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Button(action: {
+                        showMenu = false
+                        onToggle()
+                    }) {
+                        HStack(spacing: 8) {
+                            Image(systemName: plugin.enabled ? "pause.circle" : "play.circle")
+                                .font(.system(size: 12))
+                                .foregroundColor(palette.textSecondary)
+                            Text(plugin.enabled ? "Disable Plugin" : "Enable Plugin")
+                                .font(.system(size: 12.5))
+                                .foregroundColor(palette.textPrimary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .agyHoverRow(isSelected: false, cornerRadius: 6)
+                    }
+                    .buttonStyle(.plain)
+
+                    Divider().padding(.vertical, 2)
+
+                    Button(action: {
+                        showMenu = false
+                        onUninstall()
+                    }) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "trash")
+                                .font(.system(size: 12))
+                                .foregroundColor(palette.red)
+                            Text("Uninstall")
+                                .font(.system(size: 12.5))
+                                .foregroundColor(palette.red)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .agyHoverRow(isSelected: false, cornerRadius: 6)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(6)
+                .frame(width: 156)
+                .background(palette.surfaceElevated)
+                .environment(\.agyPalette, palette)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
+        .agyHoverRow(isSelected: false, cornerRadius: 10)
     }
 }
 

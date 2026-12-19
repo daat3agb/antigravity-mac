@@ -298,9 +298,6 @@ struct ContentView: View {
         case .plugins:
             CustomizationsView()
                 .background(palette.canvasBg)
-        case .powertools:
-            PowertoolsView()
-                .background(palette.canvasBg)
         case .settings:
             ChatCanvasView()
         }

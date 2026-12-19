@@ -272,8 +272,6 @@ final class AppState: ObservableObject {
         }
         if section == .plugins {
             Task { await refreshCustomizations() }
-        } else if section == .powertools {
-            Task { await refreshUsageAndServer() }
         }
     }
 
@@ -599,8 +597,7 @@ final class AppState: ObservableObject {
             return
         }
         if trimmed == "/usage" {
-            navigateTo(.powertools)
-            Task { await refreshUsageAndServer() }
+            openSettings(.modelsUsage)
             return
         }
 

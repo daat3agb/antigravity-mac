@@ -48,7 +48,6 @@ SWIFT_FILES=(
     "$PROJECT_DIR/Sources/AntigravityMac/Views/CustomizationsView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/UsageAndServerView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/WebHubView.swift"
-    "$PROJECT_DIR/Sources/AntigravityMac/Views/PowertoolsView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/SettingsView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/SettingsAgentPanes.swift"
 )
@@ -261,9 +260,9 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.4.1</string>
+    <string>2.4.2</string>
     <key>CFBundleVersion</key>
-    <string>7</string>
+    <string>8</string>
     <key>LSMinimumSystemVersion</key>
     <string>12.0</string>
     <key>NSMicrophoneUsageDescription</key>

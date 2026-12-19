@@ -44,7 +44,6 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     case conversations = "Conversations"
     case automations = "Automations"
     case plugins = "Plugins"
-    case powertools = "Powertools"
     case settings = "Settings"
 
     var id: String { rawValue }
@@ -54,7 +53,6 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .conversations: return "bubble.left.and.bubble.right"
         case .automations: return "clock.arrow.circlepath"
         case .plugins: return "square.grid.2x2"
-        case .powertools: return "slider.horizontal.3"
         case .settings: return "gearshape"
         }
     }
