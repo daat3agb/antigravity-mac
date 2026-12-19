@@ -35,7 +35,7 @@ struct AntigravityMacApp: App {
                     }
                 }
         }
-        .windowStyle(.titleBar)
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("新建本地对话") {

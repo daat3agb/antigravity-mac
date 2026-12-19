@@ -168,14 +168,24 @@ struct SettingsView: View {
                             .frame(width: 260)
                     }
 
-                    settingsRow("界面主题") {
+                    settingsRow("界面主题预设") {
                         Picker("", selection: $appState.preferences.appearance) {
                             Text("跟随系统").tag("system")
-                            Text("浅色模式").tag("light")
-                            Text("深色模式").tag("dark")
+                            Text("Antigravity Light").tag("light")
+                            Text("Antigravity Dark").tag("dark")
                         }
                         .pickerStyle(.segmented)
-                        .frame(width: 240)
+                        .frame(width: 280)
+                    }
+
+                    settingsRow("对话阅读宽度") {
+                        Picker("", selection: $appState.preferences.conversationWidth) {
+                            ForEach(ConversationWidthMode.allCases) { w in
+                                Text(w.displayName).tag(w)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 280)
                     }
 
                     settingsRow("正文字号 (\(String(format: "%.1f", appState.preferences.fontSize))pt)") {

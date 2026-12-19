@@ -7,7 +7,7 @@ import UserNotifications
 final class AppState: ObservableObject {
     // Navigation
     @Published var selectedSection: SidebarSection = .conversations
-    @Published var selectedInspectorTab: InspectorTab = .reviewChanges
+    @Published var selectedInspectorTab: InspectorTab = .overview
     @Published var showInspector: Bool = true
     @Published var searchText: String = ""
 
@@ -232,7 +232,7 @@ final class AppState: ObservableObject {
     func setLayoutMode(_ mode: InterfaceLayoutMode) {
         preferences.layoutMode = mode
         if mode == .knowledgeWork && selectedInspectorTab.isEngineeringOnly {
-            selectedInspectorTab = .artifacts
+            selectedInspectorTab = .overview
         }
         savePersistedState()
     }

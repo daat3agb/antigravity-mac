@@ -27,6 +27,7 @@ BIN_PATH="$BUILD_DIR/AntigravityMac"
 SWIFT_FILES=(
     "$PROJECT_DIR/Sources/AntigravityMac/AntigravityMacApp.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/ContentView.swift"
+    "$PROJECT_DIR/Sources/AntigravityMac/Theme/AntigravityTheme.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Models/AppModels.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Services/ShellRunner.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Services/ACPClient.swift"
@@ -38,6 +39,7 @@ SWIFT_FILES=(
     "$PROJECT_DIR/Sources/AntigravityMac/Views/Components/NativeHelpers.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/SidebarView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/ChatCanvasView.swift"
+    "$PROJECT_DIR/Sources/AntigravityMac/Views/FilesExplorerView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/LiveBrowserPanelView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/InspectorPaneView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/ProjectsView.swift"
@@ -256,9 +258,9 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.0.0</string>
+    <string>2.1.0</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>LSMinimumSystemVersion</key>
     <string>12.0</string>
     <key>NSMicrophoneUsageDescription</key>

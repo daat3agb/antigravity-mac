@@ -2,8 +2,12 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+/// Official Antigravity 2.0 Center Workspace:
+/// Minimal frameless top bar, centered document-style chronological stream,
+/// and floating pill Composer with ghost menus & monochrome circular Send CTA.
 struct ChatCanvasView: View {
     @EnvironmentObject var appState: AppState
+    @Environment(\.agyPalette) var palette
     @StateObject private var voiceService = VoiceTranscriptionService()
     @State private var draftText: String = ""
     @State private var voiceBaseDraft: String = ""
@@ -17,6 +21,10 @@ struct ChatCanvasView: View {
         appState.preferences.layoutMode == .softwareEngineering
     }
 
+    private var streamMaxWidth: CGFloat {
+        appState.preferences.conversationWidth.maxWidth
+    }
+
     private var filteredSlashCommands: [SlashCommandInfo] {
         guard draftText.hasPrefix("/") else { return [] }
         let token = draftText.components(separatedBy: .whitespacesAndNewlines).first?.lowercased() ?? "/"
@@ -27,38 +35,40 @@ struct ChatCanvasView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            topToolbar
-            Divider()
+            minimalTopBar
+            Rectangle().fill(palette.hairline).frame(height: 1)
 
-            // Pending Permission Approval Banner(s)
+            // Pending Permission Approval Card(s)
             if !appState.pendingPermissions.isEmpty {
                 VStack(spacing: 8) {
                     ForEach(appState.pendingPermissions) { req in
                         PermissionRequestCard(request: req) { optionId in
                             appState.resolvePermission(req, optionId: optionId)
                         }
+                        .frame(maxWidth: streamMaxWidth)
                     }
                 }
-                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
                 .padding(.vertical, 10)
-                .background(Color.orange.opacity(0.08))
-                Divider()
+                .background(palette.amber.opacity(0.07))
+                Rectangle().fill(palette.hairline).frame(height: 1)
             }
 
-            // Messages Stream
+            // Document-Style Chronological Agent Stream
             if let conv = appState.activeConversation {
                 if conv.messages.isEmpty {
                     emptyWelcomeView(for: conv)
                 } else {
                     ScrollViewReader { proxy in
                         ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 14) {
+                            LazyVStack(alignment: .leading, spacing: 20) {
                                 if !conv.planEntries.isEmpty {
                                     PlanChecklistCard(entries: conv.planEntries)
                                 }
 
                                 ForEach(conv.messages) { msg in
-                                    MessageBubbleView(
+                                    DocumentStreamRow(
                                         message: msg,
                                         fontSize: appState.preferences.fontSize,
                                         showCodeReviewAnchor: isEngineeringLayout,
@@ -68,10 +78,12 @@ struct ChatCanvasView: View {
                                     )
                                     .id(msg.id)
                                 }
-                                Color.clear.frame(height: 8).id("BOTTOM_ANCHOR")
+                                Color.clear.frame(height: 16).id("BOTTOM_ANCHOR")
                             }
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 16)
+                            .frame(maxWidth: streamMaxWidth, alignment: .leading)
+                            .padding(.horizontal, 28)
+                            .padding(.vertical, 22)
+                            .frame(maxWidth: .infinity)
                         }
                         .onChange(of: conv.messages.count) { _ in
                             withAnimation(.easeOut(duration: 0.2)) {
@@ -85,30 +97,10 @@ struct ChatCanvasView: View {
                 }
             }
 
-            // Queued Google Docs-style Review Comments Bar
-            if let conv = appState.activeConversation, !conv.pendingComments.isEmpty {
-                Divider()
-                HStack(spacing: 10) {
-                    Image(systemName: "text.bubble.fill")
-                        .foregroundColor(.orange)
-                    Text("有 \(conv.pendingComments.count) 条代码/产物审阅批注待发给 Agent")
-                        .font(.system(size: 12, weight: .medium))
-                    Spacer()
-                    Button("一键发送批注修改") {
-                        appState.submitAllReviewCommentsToAgent()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 7)
-                .background(Color.orange.opacity(0.09))
-            }
-
-            Divider()
-            composerArea
+            // Floating Centered Composer Container
+            floatingComposerSection
         }
-        .background(Color(NSColor.windowBackgroundColor))
+        .background(palette.canvasBg)
         .onChange(of: appState.composerInjectedText) { injected in
             if let text = injected, !text.isEmpty {
                 draftText = draftText.isEmpty ? text : (draftText + "\n" + text)
@@ -122,9 +114,7 @@ struct ChatCanvasView: View {
             }
         }
         .onChange(of: voiceService.statusError) { err in
-            if let err = err {
-                appState.showToast(err)
-            }
+            if let err = err { appState.showToast(err) }
         }
         .onDrop(of: [UTType.fileURL], isTargeted: $isDropTargeted) { providers in
             handleFileDrop(providers)
@@ -132,52 +122,45 @@ struct ChatCanvasView: View {
         .overlay(
             Group {
                 if isDropTargeted {
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.5, dash: [8]))
-                        .background(Color.accentColor.opacity(0.08))
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(palette.accent, style: StrokeStyle(lineWidth: 2, dash: [8]))
+                        .background(palette.accent.opacity(0.06))
                         .overlay(
-                            VStack(spacing: 6) {
-                                Image(systemName: "arrow.down.doc.fill")
-                                    .font(.system(size: 30))
-                                    .foregroundColor(.accentColor)
-                                Text("松开以添加图片或文件附件")
-                                    .font(.headline)
+                            VStack(spacing: 8) {
+                                Image(systemName: "arrow.down.doc")
+                                    .font(.system(size: 28, weight: .light))
+                                    .foregroundColor(palette.accent)
+                                Text("松开以附加图片或文件")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundColor(palette.textPrimary)
                             }
                         )
-                        .padding(12)
+                        .padding(16)
                 }
             }
         )
     }
 
-    // MARK: - Top Toolbar
+    // MARK: - Minimalist Top Bar (Clean Title + Right Panel Quick Switchers)
 
-    private var topToolbar: some View {
-        HStack(spacing: 9) {
+    private var minimalTopBar: some View {
+        HStack(spacing: 10) {
             if let conv = appState.activeConversation {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 7) {
                         Text(conv.title)
                             .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(palette.textPrimary)
                             .lineLimit(1)
+
                         if isEngineeringLayout, let wt = conv.worktreeInfo {
                             Menu {
                                 Button("合并到主分支 (\(wt.baseBranch))") { appState.mergeActiveWorktree() }
                                 Button("查看分支差异 (Branch Diff)") { appState.openReviewForCurrentConversation(mode: .branch) }
                                 Divider()
-                                Button("丢弃并清理此 Worktree") { appState.discardActiveWorktree() }
+                                Button("丢弃并清理 Worktree") { appState.discardActiveWorktree() }
                             } label: {
-                                HStack(spacing: 3) {
-                                    Image(systemName: "arrow.triangle.branch")
-                                    Text("Worktree: \(wt.branchName)")
-                                        .lineLimit(1)
-                                }
-                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                                .foregroundColor(.purple)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.purple.opacity(0.12))
-                                .cornerRadius(5)
+                                AgyPillLabel(icon: "arrow.triangle.branch", text: wt.branchName, showChevron: true, tint: palette.purple, active: true)
                             }
                             .menuStyle(.borderlessButton)
                         }
@@ -185,190 +168,217 @@ struct ChatCanvasView: View {
 
                     HStack(spacing: 5) {
                         Button(action: {
-                            if let url = NativeFilePicker.chooseDirectory(title: "切换当前对话工作区目录") {
+                            if let url = NativeFilePicker.chooseDirectory(title: "切换工作区目录") {
                                 appState.updateActiveConversationSettings(workingDirectory: url.path)
                             }
                         }) {
                             HStack(spacing: 3) {
-                                Image(systemName: "folder")
-                                    .font(.system(size: 10))
+                                Image(systemName: "folder").font(.system(size: 9.5))
                                 Text(abbreviatedPath(conv.workingDirectory))
                                     .font(.system(size: 11))
                                     .lineLimit(1)
                             }
-                            .foregroundColor(.secondary)
+                            .foregroundColor(palette.textMuted)
                         }
                         .buttonStyle(.plain)
-                        .help("点击切换当前对话工作区目录")
 
                         if isEngineeringLayout && appState.isGitRepo && !appState.gitBranch.isEmpty && conv.worktreeInfo == nil {
-                            Text("·").foregroundColor(.secondary)
+                            Text("·").foregroundColor(palette.textMuted)
                             HStack(spacing: 2) {
-                                Image(systemName: "arrow.triangle.branch").font(.system(size: 9.5))
-                                Text(appState.gitBranch).font(.system(size: 10.5))
+                                Image(systemName: "arrow.triangle.branch").font(.system(size: 9))
+                                Text(appState.gitBranch).font(.system(size: 10.5, design: .monospaced))
                             }
-                            .foregroundColor(.secondary)
+                            .foregroundColor(palette.textMuted)
                         }
                     }
                 }
 
                 Spacer()
 
-                // Model Selector
-                Picker("", selection: Binding(
-                    get: { conv.model },
-                    set: { appState.updateActiveConversationSettings(model: $0) }
-                )) {
-                    Text("默认模型").tag("")
-                    ForEach(appState.availableModels.filter { !$0.id.isEmpty }) { m in
-                        Text(m.displayName).tag(m.id)
+                // Quick Auxiliary Pane Jump Buttons (Official Antigravity 2.0 right-top bar)
+                HStack(spacing: 4) {
+                    quickPaneButton(.overview)
+                    quickPaneButton(.files)
+                    if isEngineeringLayout {
+                        quickPaneButton(.reviewChanges, badge: appState.gitChanges.count)
                     }
-                }
-                .labelsHidden()
-                .frame(maxWidth: 155)
-                .help("选择推理模型")
-
-                // Reasoning Effort Selector
-                Picker("", selection: Binding(
-                    get: { conv.effort },
-                    set: { appState.updateActiveConversationSettings(effort: $0) }
-                )) {
-                    ForEach(ReasoningEffort.allCases) { eff in
-                        Text("深度: \(eff.displayName)").tag(eff)
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 110)
-                .help("思考深度 (effort)")
-
-                // Execution Mode Selector
-                Picker("", selection: Binding(
-                    get: { conv.mode },
-                    set: { appState.updateActiveConversationSettings(mode: $0) }
-                )) {
-                    ForEach(AgentExecutionMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 108)
-                .help("执行模式 (auto / accept-edits / plan)")
-
-                if isEngineeringLayout {
-                    Toggle(isOn: Binding(
-                        get: { conv.sandboxEnabled },
-                        set: { appState.updateActiveConversationSettings(sandbox: $0) }
-                    )) {
-                        Image(systemName: conv.sandboxEnabled ? "lock.shield.fill" : "lock.open")
-                            .foregroundColor(conv.sandboxEnabled ? .green : .orange)
-                    }
-                    .toggleStyle(.button)
-                    .help(conv.sandboxEnabled ? "终端沙箱已开启（点击关闭）" : "终端沙箱已关闭（点击开启）")
+                    quickPaneButton(.liveBrowser)
                 }
 
-                // Inspector Toggle
+                Rectangle().fill(palette.hairline).frame(width: 1, height: 16).padding(.horizontal, 2)
+
                 Button(action: { appState.showInspector.toggle() }) {
                     Image(systemName: "sidebar.right")
-                        .foregroundColor(appState.showInspector ? .accentColor : .secondary)
+                        .font(.system(size: 13))
+                        .foregroundColor(appState.showInspector ? palette.textPrimary : palette.textMuted)
+                        .frame(width: 28, height: 28)
+                        .background(appState.showInspector ? palette.surfaceHover : Color.clear)
+                        .cornerRadius(6)
                 }
-                .buttonStyle(.borderless)
-                .help("显示/隐藏右侧辅助面板 (⌘\\)")
+                .buttonStyle(.plain)
+                .help("显示 / 隐藏右侧辅助面板 (⌘\\)")
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 20)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
     }
 
-    // MARK: - Empty Welcome State
-
-    private func emptyWelcomeView(for conv: ConversationThread) -> some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                Spacer(minLength: 32)
-                if let appIcon = NSApp.applicationIconImage {
-                    Image(nsImage: appIcon)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 68, height: 68)
-                } else {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 42))
-                        .foregroundColor(.accentColor)
+    private func quickPaneButton(_ tab: InspectorTab, badge: Int = 0) -> some View {
+        let active = appState.showInspector && appState.selectedInspectorTab == tab
+        return Button(action: {
+            if active {
+                appState.showInspector = false
+            } else {
+                appState.selectedInspectorTab = tab
+                appState.showInspector = true
+                if tab == .reviewChanges || tab == .overview {
+                    Task { await appState.refreshInspector() }
                 }
-                VStack(spacing: 5) {
-                    Text("Antigravity 2.0 for macOS 12")
-                        .font(.system(size: 22, weight: .bold))
-                    Text("当前模式：\(appState.preferences.layoutMode.displayName) · 工作区：\(abbreviatedPath(conv.workingDirectory))")
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
-                }
-
-                // Quick Launch Cards aligned with Antigravity 2.0 capabilities
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    if isEngineeringLayout {
-                        quickPromptCard(icon: "person.3.sequence.fill", title: "多智能体协作 (/swarm)", prompt: "/swarm 并行规划、实现并验证这个项目的核心改进任务")
-                        quickPromptCard(icon: "safari", title: "浏览器实时验证 (/browser)", prompt: "/browser 启动本地开发服务并在浏览器中验证页面交互与视觉效果")
-                        quickPromptCard(icon: "map", title: "制定架构计划 (/plan)", prompt: "/plan 分析当前代码仓库结构并输出分步实施计划与 walkthrough")
-                        Button(action: {
-                            appState.createWorktreeConversation(title: "新功能实验")
-                        }) {
-                            quickCardBody(icon: "arrow.triangle.branch", title: "隔离 Git Worktree 线程", subtitle: "在独立分支中安全并行开发，不污染当前工作区")
-                        }
-                        .buttonStyle(.plain)
-                    } else {
-                        quickPromptCard(icon: "doc.text.magnifyingglass", title: "深度调研与总结", prompt: "帮我系统调研这个主题，并输出结构化的 Markdown 报告与结论清单")
-                        quickPromptCard(icon: "safari", title: "网页内容核查 (/browser)", prompt: "/browser 帮我核查参考网页的最新信息并整理成要点")
-                        quickPromptCard(icon: "list.bullet.clipboard", title: "需求梳理 (/grill-me)", prompt: "/grill-me 通过问答帮我理清这个方案的目标、边界和执行步骤")
-                        quickPromptCard(icon: "sparkles", title: "文档润色与重构", prompt: "帮我审阅并重构这份文档的结构，让逻辑更清晰、重点更突出")
-                    }
-                }
-                .frame(maxWidth: 640)
-                Spacer(minLength: 32)
             }
-            .frame(maxWidth: .infinity)
-            .padding(24)
-        }
-    }
-
-    private func quickPromptCard(icon: String, title: String, prompt: String) -> some View {
-        Button(action: { draftText = prompt }) {
-            quickCardBody(icon: icon, title: title, subtitle: prompt)
+        }) {
+            HStack(spacing: 4) {
+                Image(systemName: tab.icon)
+                    .font(.system(size: 11))
+                Text(tab.localizedTitle)
+                    .font(.system(size: 11.5, weight: active ? .semibold : .regular))
+                if badge > 0 {
+                    Text("\(badge)")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(palette.accent)
+                        .padding(.horizontal, 4)
+                        .background(palette.accent.opacity(0.14))
+                        .cornerRadius(4)
+                }
+            }
+            .foregroundColor(active ? palette.textPrimary : palette.textSecondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(active ? palette.surfaceSelected : Color.clear)
+            .cornerRadius(7)
         }
         .buttonStyle(.plain)
     }
 
-    private func quickCardBody(icon: String, title: String, subtitle: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 16))
-                .foregroundColor(.accentColor)
-                .frame(width: 22)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.primary)
+    // MARK: - Clean Minimalist Antigravity 2.0 Welcome Canvas
+
+    private func emptyWelcomeView(for conv: ConversationThread) -> some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                Spacer(minLength: 48)
+                if let appIcon = NSApp.applicationIconImage {
+                    Image(nsImage: appIcon)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 56, height: 56)
+                        .cornerRadius(13)
+                }
+                VStack(spacing: 6) {
+                    Text("今天想一起构建什么？")
+                        .font(.system(size: 26, weight: .medium))
+                        .foregroundColor(palette.textPrimary)
+                        .tracking(-0.4)
+                    Text("\(abbreviatedPath(conv.workingDirectory)) · \(appState.preferences.layoutMode.shortName)")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(palette.textMuted)
+                }
+
+                // Minimalist Quick Action Cards
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    if isEngineeringLayout {
+                        welcomeCard(icon: "person.3.sequence", title: "多智能体协同", subtitle: "/swarm 并行规划、编码与验证复杂任务") {
+                            draftText = "/swarm 并行规划、实现并验证当前项目的核心目标"
+                        }
+                        welcomeCard(icon: "safari", title: "浏览器实时验证", subtitle: "/browser 启动预览并在右侧浏览器实时校验 UI") {
+                            draftText = "/browser 启动本地服务并验证页面渲染与交互"
+                        }
+                        welcomeCard(icon: "map", title: "结构化架构计划", subtitle: "/plan 分析代码库并产出分步计划与 Walkthrough") {
+                            draftText = "/plan 分析当前代码结构并制定优化实施方案"
+                        }
+                        welcomeCard(icon: "arrow.triangle.branch", title: "隔离 Worktree 线程", subtitle: "在独立分支中安全实验，完成后一键合并或清理") {
+                            appState.createWorktreeConversation(title: "新功能实验")
+                        }
+                    } else {
+                        welcomeCard(icon: "doc.text.magnifyingglass", title: "深度研究与报告", subtitle: "系统梳理主题并产出结构化 Markdown 文档") {
+                            draftText = "帮我深入调研这个主题并输出清晰的结构化报告"
+                        }
+                        welcomeCard(icon: "safari", title: "网页核查与引用", subtitle: "/browser 浏览网页内容并整理要点") {
+                            draftText = "/browser 帮我核查参考网页的核心内容并做总结"
+                        }
+                        welcomeCard(icon: "list.bullet.clipboard", title: "需求访谈梳理", subtitle: "/grill-me 交互式厘清目标与关键决策") {
+                            draftText = "/grill-me 通过问答帮我明确这份方案的目标与细节"
+                        }
+                        welcomeCard(icon: "sparkles", title: "文档润色与重构", subtitle: "优化逻辑结构、精炼表达并输出可审阅产物") {
+                            draftText = "帮我审阅并重构这份文档的结构与表达"
+                        }
+                    }
+                }
+                .frame(maxWidth: min(streamMaxWidth, 640))
+                Spacer(minLength: 24)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 28)
+        }
+    }
+
+    private func welcomeCard(icon: String, title: String, subtitle: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: icon)
+                        .font(.system(size: 13))
+                        .foregroundColor(palette.textSecondary)
+                    Text(title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(palette.textPrimary)
+                }
                 Text(subtitle)
                     .font(.system(size: 11.5))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(palette.textMuted)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(13)
+            .background(palette.surface)
+            .cornerRadius(12)
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.hairline, lineWidth: 1))
         }
-        .padding(12)
-        .background(Color(NSColor.controlBackgroundColor))
-        .cornerRadius(10)
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
-        )
+        .buttonStyle(.plain)
     }
 
-    // MARK: - Composer Area
+    // MARK: - Floating Centered Pill Composer (Antigravity 2.0 Signature Component)
 
-    private var composerArea: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // Slash Command Autocomplete Popup
+    private var floatingComposerSection: some View {
+        VStack(spacing: 8) {
+            // Queued Inline Review Comments Banner
+            if let conv = appState.activeConversation, !conv.pendingComments.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: "text.bubble.fill").foregroundColor(palette.amber).font(.system(size: 12))
+                    Text("有 \(conv.pendingComments.count) 条代码/产物审阅批注待发给 Agent")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(palette.textPrimary)
+                    Spacer()
+                    Button(action: { appState.submitAllReviewCommentsToAgent() }) {
+                        Text("一键发送批注")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(palette.ctaFg)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(palette.ctaBg)
+                            .cornerRadius(6)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(palette.amber.opacity(0.10))
+                .cornerRadius(10)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.amber.opacity(0.28), lineWidth: 1))
+                .frame(maxWidth: streamMaxWidth)
+            }
+
+            // Slash Autocomplete Popover
             if showSlashPopover && !filteredSlashCommands.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
@@ -379,103 +389,99 @@ struct ChatCanvasView: View {
                             }) {
                                 HStack {
                                     Text(cmd.command)
-                                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
-                                        .foregroundColor(.accentColor)
+                                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                        .foregroundColor(palette.accent)
                                     Text(cmd.description)
                                         .font(.system(size: 12))
-                                        .foregroundColor(.secondary)
+                                        .foregroundColor(palette.textSecondary)
                                         .lineLimit(1)
                                     Spacer()
                                     Text(cmd.category)
                                         .font(.system(size: 10))
-                                        .foregroundColor(.secondary)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(Color.secondary.opacity(0.12))
-                                        .cornerRadius(4)
+                                        .foregroundColor(palette.textMuted)
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .contentShape(Rectangle())
+                                .agyHoverRow(isSelected: false, cornerRadius: 6)
                             }
                             .buttonStyle(.plain)
                         }
                     }
+                    .padding(5)
                 }
-                .frame(maxHeight: 200)
-                .background(Color(NSColor.controlBackgroundColor))
-                .cornerRadius(8)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25), lineWidth: 1))
-                .padding(.horizontal, 16)
+                .frame(maxWidth: streamMaxWidth, maxHeight: 200)
+                .background(palette.surfaceElevated)
+                .cornerRadius(12)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.borderStrong, lineWidth: 1))
+                .shadow(color: Color.black.opacity(palette.isDark ? 0.45 : 0.10), radius: 14, y: 4)
             }
 
-            // @ Mention Workspace File Autocomplete Popup
+            // @ Mention Popover
             if showMentionPopover && !mentionFiles.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(mentionFiles.prefix(10), id: \.self) { relPath in
                             Button(action: { insertMention(relPath) }) {
                                 HStack(spacing: 6) {
-                                    Image(systemName: "doc.text")
-                                        .font(.system(size: 11))
-                                        .foregroundColor(.accentColor)
-                                    Text(relPath)
-                                        .font(.system(size: 12, design: .monospaced))
-                                        .lineLimit(1)
+                                    Image(systemName: "doc.text").font(.system(size: 10.5)).foregroundColor(palette.accent)
+                                    Text(relPath).font(.system(size: 11.5, design: .monospaced)).foregroundColor(palette.textPrimary).lineLimit(1)
                                     Spacer()
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
-                                .contentShape(Rectangle())
+                                .agyHoverRow(isSelected: false, cornerRadius: 6)
                             }
                             .buttonStyle(.plain)
                         }
                     }
+                    .padding(5)
                 }
-                .frame(maxHeight: 180)
-                .background(Color(NSColor.controlBackgroundColor))
-                .cornerRadius(8)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25), lineWidth: 1))
-                .padding(.horizontal, 16)
+                .frame(maxWidth: streamMaxWidth, maxHeight: 180)
+                .background(palette.surfaceElevated)
+                .cornerRadius(12)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.borderStrong, lineWidth: 1))
+                .shadow(color: Color.black.opacity(palette.isDark ? 0.45 : 0.10), radius: 14, y: 4)
             }
 
-            // Attachment Chips
-            if !draftAttachments.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(draftAttachments) { att in
-                            HStack(spacing: 5) {
-                                Image(systemName: att.isImage ? "photo" : "doc")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(.accentColor)
-                                Text(att.name)
-                                    .font(.system(size: 11.5))
-                                    .lineLimit(1)
-                                Button(action: { draftAttachments.removeAll { $0.id == att.id } }) {
-                                    Image(systemName: "xmark.circle.fill")
+            // Main Elevated Composer Card
+            VStack(alignment: .leading, spacing: 8) {
+                // Attachment Chips
+                if !draftAttachments.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(draftAttachments) { att in
+                                HStack(spacing: 5) {
+                                    Image(systemName: att.isImage ? "photo" : "doc")
+                                        .font(.system(size: 10.5))
+                                        .foregroundColor(palette.accent)
+                                    Text(att.name)
                                         .font(.system(size: 11))
-                                        .foregroundColor(.secondary)
+                                        .foregroundColor(palette.textPrimary)
+                                        .lineLimit(1)
+                                    Button(action: { draftAttachments.removeAll { $0.id == att.id } }) {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.system(size: 10.5))
+                                            .foregroundColor(palette.textMuted)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(palette.surface)
+                                .cornerRadius(7)
+                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(palette.hairline, lineWidth: 1))
                             }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.accentColor.opacity(0.12))
-                            .cornerRadius(6)
                         }
                     }
-                    .padding(.horizontal, 16)
                 }
-            }
 
-            // Input Box Container
-            VStack(spacing: 6) {
+                // Multi-line Input Area
                 ZStack(alignment: .topLeading) {
                     if draftText.isEmpty {
-                        Text(voiceService.isRecording ? "正在实时聆听并转写语音..." : "输入消息... 支持 / 斜杠命令、@ 文件提及、麦克风语音听写、拖拽或粘贴截图")
+                        Text(voiceService.isRecording ? "正在实时聆听并转写..." : "给 Antigravity 下达指令，输入 / 调用命令或 @ 引用文件...")
                             .font(.system(size: 13.5))
-                            .foregroundColor(voiceService.isRecording ? .red.opacity(0.85) : .secondary.opacity(0.75))
-                            .padding(.horizontal, 8)
+                            .foregroundColor(voiceService.isRecording ? palette.red : palette.textMuted)
+                            .padding(.horizontal, 6)
                             .padding(.vertical, 6)
                             .allowsHitTesting(false)
                     }
@@ -488,162 +494,175 @@ struct ChatCanvasView: View {
                             appState.showToast("已粘贴剪贴板图片")
                         }
                     )
-                    .frame(minHeight: 46, maxHeight: 130)
+                    .frame(minHeight: 42, maxHeight: 140)
                 }
                 .onChange(of: draftText) { newVal in
                     updateAutocompletePopovers(for: newVal)
                 }
 
-                HStack(spacing: 9) {
-                    Button(action: {
-                        let urls = NativeFilePicker.chooseFiles()
-                        for u in urls {
-                            draftAttachments.append(NativeFilePicker.makeAttachment(from: u))
-                        }
-                    }) {
-                        Image(systemName: "paperclip")
-                            .font(.system(size: 13.5))
-                    }
-                    .buttonStyle(.borderless)
-                    .help("添加图片或文件附件")
-
-                    // Live Voice Transcription Button (Antigravity 2.0)
-                    Button(action: {
-                        if !voiceService.isRecording {
-                            voiceBaseDraft = draftText
-                        }
-                        voiceService.toggleRecording { transcript in
-                            if voiceBaseDraft.isEmpty {
-                                draftText = transcript
-                            } else {
-                                draftText = voiceBaseDraft + " " + transcript
+                // Composer Bottom Control Bar (All Model / Effort / Mode / Voice / Send pills cleanly integrated!)
+                if let conv = appState.activeConversation {
+                    HStack(spacing: 6) {
+                        // "+" Context Menu (Attach file / @ mention / / slash)
+                        Menu {
+                            Button(action: {
+                                for u in NativeFilePicker.chooseFiles() {
+                                    draftAttachments.append(NativeFilePicker.makeAttachment(from: u))
+                                }
+                            }) { Label("上传图片或文件...", systemImage: "paperclip") }
+                            Button(action: {
+                                draftText += "@"
+                                updateAutocompletePopovers(for: draftText)
+                            }) { Label("引用工作区文件 (@)", systemImage: "at") }
+                            Button(action: {
+                                if !draftText.hasPrefix("/") { draftText = "/" + draftText }
+                                showSlashPopover = true
+                            }) { Label("插入斜杠命令 (/)", systemImage: "command") }
+                            if isEngineeringLayout {
+                                Divider()
+                                Button(action: { draftText = "/swarm " + draftText }) {
+                                    Label("启动多智能体 /swarm", systemImage: "person.3.sequence")
+                                }
                             }
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundColor(palette.textSecondary)
+                                .frame(width: 26, height: 26)
+                                .background(palette.surfaceHover)
+                                .cornerRadius(7)
                         }
-                    }) {
-                        HStack(spacing: 3) {
-                            Image(systemName: voiceService.isRecording ? "mic.fill" : "mic")
-                                .font(.system(size: 13))
-                                .foregroundColor(voiceService.isRecording ? .white : .primary)
-                            if voiceService.isRecording {
-                                Text("聆听中")
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundColor(.white)
+                        .menuStyle(.borderlessButton)
+                        .frame(width: 26)
+                        .help("添加附件、引用文件或命令")
+
+                        // Model Ghost Pill Menu
+                        Menu {
+                            Button("跟随默认设置") { appState.updateActiveConversationSettings(model: "") }
+                            Divider()
+                            ForEach(appState.availableModels.filter { !$0.id.isEmpty }) { m in
+                                Button(m.displayName) { appState.updateActiveConversationSettings(model: m.id) }
                             }
+                        } label: {
+                            AgyPillLabel(
+                                icon: "sparkles",
+                                text: currentModelShortName(conv.model),
+                                showChevron: true
+                            )
                         }
-                        .padding(.horizontal, voiceService.isRecording ? 7 : 4)
-                        .padding(.vertical, 3)
-                        .background(voiceService.isRecording ? Color.red : Color.clear)
-                        .cornerRadius(6)
-                    }
-                    .buttonStyle(.plain)
-                    .help(voiceService.isRecording ? "停止实时语音听写" : "点击开始实时语音听写")
+                        .menuStyle(.borderlessButton)
 
-                    Button(action: {
-                        if !draftText.hasPrefix("/") {
-                            draftText = "/" + draftText
+                        // Effort Ghost Pill Menu
+                        Menu {
+                            ForEach(ReasoningEffort.allCases) { eff in
+                                Button(eff.displayName) { appState.updateActiveConversationSettings(effort: eff) }
+                            }
+                        } label: {
+                            AgyPillLabel(text: conv.effort.displayName, showChevron: true)
                         }
-                        showSlashPopover = true
-                    }) {
-                        Text("/")
-                            .font(.system(size: 12.5, weight: .bold, design: .monospaced))
-                            .frame(width: 20, height: 20)
-                            .background(Color.primary.opacity(0.07))
-                            .cornerRadius(4)
-                    }
-                    .buttonStyle(.plain)
-                    .help("插入斜杠命令 (/swarm, /browser, /plan...)")
+                        .menuStyle(.borderlessButton)
 
-                    Button(action: {
-                        draftText += "@"
-                        updateAutocompletePopovers(for: draftText)
-                    }) {
-                        Text("@")
-                            .font(.system(size: 12.5, weight: .bold, design: .monospaced))
-                            .frame(width: 20, height: 20)
-                            .background(Color.primary.opacity(0.07))
-                            .cornerRadius(4)
-                    }
-                    .buttonStyle(.plain)
-                    .help("提及工作区文件")
+                        // Execution Mode Ghost Pill Menu
+                        Menu {
+                            ForEach(AgentExecutionMode.allCases) { md in
+                                Button(md.displayName) { appState.updateActiveConversationSettings(mode: md) }
+                            }
+                        } label: {
+                            AgyPillLabel(icon: conv.mode.icon, text: conv.mode.displayName, showChevron: true)
+                        }
+                        .menuStyle(.borderlessButton)
 
-                    if isEngineeringLayout {
+                        if isEngineeringLayout {
+                            Button(action: {
+                                appState.updateActiveConversationSettings(sandbox: !conv.sandboxEnabled)
+                            }) {
+                                Image(systemName: conv.sandboxEnabled ? "lock.shield.fill" : "lock.open")
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(conv.sandboxEnabled ? palette.green : palette.amber)
+                                    .frame(width: 26, height: 26)
+                                    .background(palette.surfaceHover)
+                                    .cornerRadius(7)
+                            }
+                            .buttonStyle(.plain)
+                            .help(conv.sandboxEnabled ? "沙箱保护已开启（点击关闭）" : "沙箱已关闭（点击开启）")
+                        }
+
+                        Spacer()
+
+                        // Live Voice Mic Button
                         Button(action: {
-                            draftText = "/swarm " + draftText
+                            if !voiceService.isRecording { voiceBaseDraft = draftText }
+                            voiceService.toggleRecording { transcript in
+                                draftText = voiceBaseDraft.isEmpty ? transcript : (voiceBaseDraft + " " + transcript)
+                            }
                         }) {
-                            HStack(spacing: 3) {
-                                Image(systemName: "person.3.sequence.fill")
-                                    .font(.system(size: 10))
-                                Text("Swarm")
-                                    .font(.system(size: 11, weight: .medium))
-                            }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(Color.purple.opacity(0.11))
-                            .foregroundColor(.purple)
-                            .cornerRadius(5)
+                            Image(systemName: voiceService.isRecording ? "waveform" : "mic")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundColor(voiceService.isRecording ? .white : palette.textSecondary)
+                                .frame(width: 28, height: 28)
+                                .background(voiceService.isRecording ? palette.red : palette.surfaceHover)
+                                .clipShape(Circle())
                         }
                         .buttonStyle(.plain)
-                        .help("启动多智能体 Swarm 协同任务")
-                    }
+                        .help(voiceService.isRecording ? "停止实时语音听写" : "实时语音听写")
 
-                    Spacer()
-
-                    Text(appState.preferences.sendWithReturn ? "Enter 发送 · Shift+Enter 换行" : "⌘Enter 发送")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.secondary)
-
-                    if appState.isCurrentConversationRunning {
-                        Button(action: { appState.stopCurrentGeneration() }) {
-                            HStack(spacing: 4) {
+                        // High-Contrast Circular Send / Stop CTA (Antigravity 2.0 signature button)
+                        if appState.isCurrentConversationRunning {
+                            Button(action: { appState.stopCurrentGeneration() }) {
                                 Image(systemName: "stop.fill")
-                                Text("停止")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .frame(width: 28, height: 28)
+                                    .background(palette.red)
+                                    .clipShape(Circle())
                             }
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
-                            .background(Color.red)
-                            .cornerRadius(7)
-                        }
-                        .buttonStyle(.plain)
-                    } else {
-                        Button(action: { submitDraft() }) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "paperplane.fill")
-                                Text("发送")
+                            .buttonStyle(.plain)
+                            .help("停止生成")
+                        } else {
+                            let canSend = !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftAttachments.isEmpty
+                            Button(action: { submitDraft() }) {
+                                Image(systemName: "arrow.up")
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundColor(canSend ? palette.ctaFg : palette.textMuted)
+                                    .frame(width: 28, height: 28)
+                                    .background(canSend ? palette.ctaBg : palette.surfaceHover)
+                                    .clipShape(Circle())
                             }
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
-                            .background(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draftAttachments.isEmpty ? Color.secondary.opacity(0.4) : Color.accentColor)
-                            .cornerRadius(7)
+                            .buttonStyle(.plain)
+                            .disabled(!canSend)
+                            .help(appState.preferences.sendWithReturn ? "发送 (Enter)" : "发送 (⌘Enter)")
                         }
-                        .buttonStyle(.plain)
-                        .disabled(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draftAttachments.isEmpty)
                     }
                 }
-                .padding(.horizontal, 6)
-                .padding(.bottom, 4)
             }
-            .padding(8)
-            .background(Color(NSColor.controlBackgroundColor))
-            .cornerRadius(10)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(palette.surfaceElevated)
+            .cornerRadius(16)
             .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(voiceService.isRecording ? Color.red.opacity(0.7) : Color.secondary.opacity(0.25), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(voiceService.isRecording ? palette.red.opacity(0.6) : palette.borderStrong, lineWidth: 1)
             )
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .shadow(color: Color.black.opacity(palette.isDark ? 0.35 : 0.06), radius: 14, y: 3)
+            .frame(maxWidth: streamMaxWidth)
         }
+        .padding(.horizontal, 24)
+        .padding(.top, 6)
+        .padding(.bottom, 16)
+    }
+
+    private func currentModelShortName(_ modelId: String) -> String {
+        if modelId.isEmpty { return "默认模型" }
+        if let found = appState.availableModels.first(where: { $0.id == modelId }) {
+            return found.displayName
+        }
+        return modelId
     }
 
     // MARK: - Helpers
 
     private func submitDraft() {
-        if voiceService.isRecording {
-            voiceService.stopRecording()
-        }
+        if voiceService.isRecording { voiceService.stopRecording() }
         let text = draftText
         let atts = draftAttachments
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !atts.isEmpty else { return }
@@ -655,17 +674,11 @@ struct ChatCanvasView: View {
     }
 
     private func updateAutocompletePopovers(for text: String) {
-        if text.hasPrefix("/") && !text.contains(" ") && !text.contains("\n") {
-            showSlashPopover = true
-        } else {
-            showSlashPopover = false
-        }
-
+        showSlashPopover = text.hasPrefix("/") && !text.contains(" ") && !text.contains("\n")
         if let atRange = text.range(of: "@", options: .backwards) {
             let afterAt = String(text[atRange.upperBound...])
             if !afterAt.contains(" ") && !afterAt.contains("\n") && afterAt.count <= 40 {
-                let cwd = appState.activeWorkingDirectory
-                mentionFiles = appState.cliService.listWorkspaceFiles(in: cwd, query: afterAt, limit: 15)
+                mentionFiles = appState.cliService.listWorkspaceFiles(in: appState.activeWorkingDirectory, query: afterAt, limit: 15)
                 showMentionPopover = !mentionFiles.isEmpty
                 return
             }
@@ -689,13 +702,9 @@ struct ChatCanvasView: View {
                 handled = true
                 provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
                     if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
-                        DispatchQueue.main.async {
-                            draftAttachments.append(NativeFilePicker.makeAttachment(from: url))
-                        }
+                        DispatchQueue.main.async { draftAttachments.append(NativeFilePicker.makeAttachment(from: url)) }
                     } else if let url = item as? URL {
-                        DispatchQueue.main.async {
-                            draftAttachments.append(NativeFilePicker.makeAttachment(from: url))
-                        }
+                        DispatchQueue.main.async { draftAttachments.append(NativeFilePicker.makeAttachment(from: url)) }
                     }
                 }
             }
@@ -705,209 +714,204 @@ struct ChatCanvasView: View {
 
     private func abbreviatedPath(_ path: String) -> String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        if path.hasPrefix(home) {
-            return "~" + path.dropFirst(home.count)
-        }
-        return path
+        return path.hasPrefix(home) ? ("~" + path.dropFirst(home.count)) : path
     }
 }
 
-// MARK: - Message Bubble, Subagent/Tool Cards, Review Anchor, Plan, Permissions
+// MARK: - Document-Style Stream Row (User Pill + Borderless Assistant Flow)
 
-struct MessageBubbleView: View {
+struct DocumentStreamRow: View {
+    @Environment(\.agyPalette) var palette
     let message: ChatMessage
     let fontSize: Double
     var showCodeReviewAnchor: Bool = true
     var onReviewChanges: (() -> Void)? = nil
     @State private var expandThinking = false
+    @State private var isHovering = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            avatarIcon
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Text(roleLabel)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(message.role == .user ? .primary : .accentColor)
-                    Text(timeString(message.timestamp))
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.secondary)
-                    if message.isStreaming {
-                        ProgressView()
-                            .scaleEffect(0.55)
-                            .frame(width: 14, height: 14)
+        Group {
+            switch message.role {
+            case .user:
+                HStack {
+                    Spacer(minLength: 60)
+                    VStack(alignment: .trailing, spacing: 6) {
+                        if !message.attachments.isEmpty {
+                            HStack(spacing: 6) {
+                                ForEach(message.attachments) { att in
+                                    HStack(spacing: 4) {
+                                        Image(systemName: att.isImage ? "photo" : "doc.fill").font(.system(size: 10))
+                                        Text(att.name).font(.system(size: 11))
+                                    }
+                                    .foregroundColor(palette.textSecondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(palette.surface)
+                                    .cornerRadius(6)
+                                }
+                            }
+                        }
+                        if !message.text.isEmpty {
+                            Text(message.text)
+                                .font(.system(size: fontSize))
+                                .foregroundColor(palette.textPrimary)
+                                .lineSpacing(4)
+                                .textSelection(.enabled)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                                .background(palette.userBubbleBg)
+                                .cornerRadius(14)
+                        }
                     }
-                    Spacer()
+                }
+
+            case .system:
+                HStack(spacing: 8) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 12))
+                        .foregroundColor(palette.textMuted)
+                    MarkdownContentView(markdown: message.text, fontSize: max(12, fontSize - 1.5))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(palette.surface)
+                .cornerRadius(9)
+
+            case .assistant:
+                VStack(alignment: .leading, spacing: 10) {
+                    // Minimalist Thought Accordion (borderless subtle Google style)
+                    if !message.thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Button(action: { expandThinking.toggle() }) {
+                                HStack(spacing: 5) {
+                                    Image(systemName: expandThinking ? "chevron.down" : "chevron.right")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                    Text("思考过程 · \(message.thinking.count) 字符")
+                                        .font(.system(size: 12, weight: .medium))
+                                }
+                                .foregroundColor(palette.textMuted)
+                            }
+                            .buttonStyle(.plain)
+
+                            if expandThinking {
+                                Text(message.thinking)
+                                    .font(.system(size: max(12, fontSize - 1.5)))
+                                    .foregroundColor(palette.textSecondary)
+                                    .lineSpacing(3.5)
+                                    .textSelection(.enabled)
+                                    .padding(.leading, 12)
+                                    .overlay(
+                                        Rectangle()
+                                            .fill(palette.hairline)
+                                            .frame(width: 2),
+                                        alignment: .leading
+                                    )
+                            }
+                        }
+                    }
+
+                    // Minimal Execution Timeline Rows (Tool Calls & Subagents)
+                    if !message.toolCalls.isEmpty {
+                        VStack(spacing: 5) {
+                            ForEach(message.toolCalls) { tool in
+                                ToolCallRowCard(tool: tool)
+                            }
+                        }
+                    }
+
+                    // Borderless Document-Quality Markdown Response
                     if !message.text.isEmpty {
-                        Button(action: {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(message.text, forType: .string)
-                        }) {
-                            Image(systemName: "doc.on.doc")
-                                .font(.system(size: 11))
-                                .foregroundColor(.secondary)
+                        MarkdownContentView(markdown: message.text, fontSize: fontSize)
+                    } else if message.isStreaming && message.toolCalls.isEmpty && message.thinking.isEmpty {
+                        HStack(spacing: 7) {
+                            ProgressView().scaleEffect(0.55).frame(width: 14, height: 14)
+                            Text("Antigravity 正在思考...")
+                                .font(.system(size: 12.5))
+                                .foregroundColor(palette.textMuted)
                         }
-                        .buttonStyle(.plain)
-                        .help("复制消息全文")
                     }
-                }
 
-                // Attachments on user message
-                if !message.attachments.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(message.attachments) { att in
-                            HStack(spacing: 4) {
-                                Image(systemName: att.isImage ? "photo" : "doc.fill")
-                                    .font(.system(size: 10.5))
-                                Text(att.name)
-                                    .font(.system(size: 11))
+                    // Antigravity 2.0 "X files changed · Review" Bar
+                    if showCodeReviewAnchor && !message.editedFiles.isEmpty {
+                        HStack(spacing: 8) {
+                            Image(systemName: "doc.badge.gearshape")
+                                .foregroundColor(palette.textSecondary)
+                                .font(.system(size: 12))
+                            Text("\(message.editedFiles.count) 个文件已变更")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(palette.textPrimary)
+                            Text(message.editedFiles.prefix(2).map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: ", "))
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundColor(palette.textMuted)
+                                .lineLimit(1)
+                            Spacer()
+                            Button(action: { onReviewChanges?() }) {
+                                HStack(spacing: 4) {
+                                    Text("Review")
+                                    Image(systemName: "arrow.right").font(.system(size: 9.5))
+                                }
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(palette.ctaFg)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4.5)
+                                .background(palette.ctaBg)
+                                .cornerRadius(7)
                             }
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Color.secondary.opacity(0.14))
-                            .cornerRadius(5)
+                            .buttonStyle(.plain)
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(palette.surface)
+                        .cornerRadius(10)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.hairline, lineWidth: 1))
                     }
-                }
 
-                // Thinking / Reasoning Accordion
-                if !message.thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    DisclosureGroup(isExpanded: $expandThinking) {
-                        Text(message.thinking)
-                            .font(.system(size: max(11.5, fontSize - 1.5)))
-                            .foregroundColor(.secondary)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(8)
-                            .background(Color.primary.opacity(0.03))
-                            .cornerRadius(6)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "brain")
-                                .font(.system(size: 11))
-                                .foregroundColor(.purple)
-                            Text("思考过程 (\(message.thinking.count) 字符)")
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundColor(.secondary)
+                    // Error Callout
+                    if let err = message.errorMessage, !err.isEmpty {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundColor(palette.red)
+                            MarkdownContentView(markdown: err, fontSize: 12.5)
                         }
+                        .padding(11)
+                        .background(palette.red.opacity(0.08))
+                        .cornerRadius(9)
                     }
-                    .padding(8)
-                    .background(Color.purple.opacity(0.06))
-                    .cornerRadius(8)
-                }
 
-                // Tool Calls & Subagent/Swarm Cards
-                if !message.toolCalls.isEmpty {
-                    VStack(spacing: 6) {
-                        ForEach(message.toolCalls) { tool in
-                            ToolCallRowCard(tool: tool)
+                    // Subtle Action / Metadata Footer (hover copy + token info)
+                    HStack(spacing: 10) {
+                        if message.isStreaming {
+                            ProgressView().scaleEffect(0.5).frame(width: 12, height: 12)
                         }
-                    }
-                }
-
-                // Markdown Main Body
-                if !message.text.isEmpty {
-                    MarkdownContentView(markdown: message.text, fontSize: fontSize)
-                } else if message.isStreaming && message.toolCalls.isEmpty && message.thinking.isEmpty {
-                    Text("正在思考与连接 agy...")
-                        .font(.system(size: 12.5))
-                        .foregroundColor(.secondary)
-                }
-
-                // Antigravity 2.0 "X files changed · Review" Anchor Card
-                if showCodeReviewAnchor && message.role == .assistant && !message.editedFiles.isEmpty {
-                    HStack(spacing: 8) {
-                        Image(systemName: "doc.badge.gearshape.fill")
-                            .foregroundColor(.accentColor)
-                            .font(.system(size: 12))
-                        Text("\(message.editedFiles.count) 个文件已变更")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text(message.editedFiles.prefix(2).map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: ", "))
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
+                        if let tokenInfo = message.tokenInfo, !tokenInfo.isEmpty {
+                            Text(tokenInfo)
+                                .font(.system(size: 10.5))
+                                .foregroundColor(palette.textMuted)
+                        }
                         Spacer()
-                        Button(action: { onReviewChanges?() }) {
-                            HStack(spacing: 4) {
-                                Text("Review")
-                                Image(systemName: "arrow.right")
-                                    .font(.system(size: 10))
+                        if !message.text.isEmpty && isHovering {
+                            Button(action: {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(message.text, forType: .string)
+                            }) {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "doc.on.doc").font(.system(size: 10.5))
+                                    Text("复制").font(.system(size: 10.5))
+                                }
+                                .foregroundColor(palette.textMuted)
                             }
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(Color.accentColor.opacity(0.07))
-                    .cornerRadius(8)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor.opacity(0.22), lineWidth: 1))
+                    .frame(minHeight: 16)
                 }
-
-                // Error box
-                if let err = message.errorMessage, !err.isEmpty {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.red)
-                        MarkdownContentView(markdown: err, fontSize: 12.5)
-                    }
-                    .padding(10)
-                    .background(Color.red.opacity(0.09))
-                    .cornerRadius(8)
-                }
-
-                if let tokenInfo = message.tokenInfo, !tokenInfo.isEmpty {
-                    Text(tokenInfo)
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.secondary)
-                }
+                .onHover { hovering in isHovering = hovering }
             }
-            .padding(12)
-            .background(bubbleBackground)
-            .cornerRadius(10)
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color.secondary.opacity(message.role == .user ? 0.16 : 0.12), lineWidth: 1)
-            )
         }
-    }
-
-    private var avatarIcon: some View {
-        ZStack {
-            Circle()
-                .fill(message.role == .user ? Color.secondary.opacity(0.2) : Color.accentColor.opacity(0.18))
-                .frame(width: 28, height: 28)
-            Image(systemName: message.role == .user ? "person.fill" : (message.role == .system ? "info.circle.fill" : "sparkles"))
-                .font(.system(size: 13))
-                .foregroundColor(message.role == .user ? .primary : .accentColor)
-        }
-    }
-
-    private var roleLabel: String {
-        switch message.role {
-        case .user: return "你"
-        case .assistant: return "Antigravity"
-        case .system: return "系统提示"
-        }
-    }
-
-    private var bubbleBackground: Color {
-        switch message.role {
-        case .user: return Color.accentColor.opacity(0.07)
-        case .assistant: return Color(NSColor.controlBackgroundColor).opacity(0.75)
-        case .system: return Color.secondary.opacity(0.07)
-        }
-    }
-
-    private func timeString(_ date: Date) -> String {
-        let df = DateFormatter()
-        df.dateFormat = "HH:mm"
-        return df.string(from: date)
     }
 }
 
 struct ToolCallRowCard: View {
+    @Environment(\.agyPalette) var palette
     let tool: ToolCallItem
     @State private var expanded = false
 
@@ -916,34 +920,35 @@ struct ToolCallRowCard: View {
             Button(action: { expanded.toggle() }) {
                 HStack(spacing: 7) {
                     Image(systemName: tool.kindIcon)
-                        .font(.system(size: 11.5))
-                        .foregroundColor(tool.isSubagentOrSwarm ? .purple : .accentColor)
-                        .frame(width: 16)
+                        .font(.system(size: 11))
+                        .foregroundColor(tool.isSubagentOrSwarm ? palette.purple : palette.textSecondary)
+                        .frame(width: 15)
                     if tool.isSubagentOrSwarm {
                         Text("Subagent")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundColor(.white)
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(palette.purple)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(Color.purple)
+                            .background(palette.purple.opacity(0.14))
                             .cornerRadius(4)
                     }
                     Text(tool.title)
                         .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(palette.textPrimary)
                         .lineLimit(1)
                     Spacer()
                     if !tool.locations.isEmpty {
                         Text(tool.locations.first ?? "")
                             .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(palette.textMuted)
                             .lineLimit(1)
                     }
-                    Image(systemName: tool.status.icon)
-                        .font(.system(size: 11.5))
-                        .foregroundColor(tool.status.color)
+                    Circle()
+                        .fill(tool.status.color)
+                        .frame(width: 6.5, height: 6.5)
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9.5))
-                        .foregroundColor(.secondary)
+                        .font(.system(size: 9))
+                        .foregroundColor(palette.textMuted)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
@@ -952,23 +957,21 @@ struct ToolCallRowCard: View {
             .buttonStyle(.plain)
 
             if expanded {
-                Divider()
+                Rectangle().fill(palette.hairline).frame(height: 1)
                 VStack(alignment: .leading, spacing: 6) {
                     if !tool.inputSummary.isEmpty {
-                        Text("参数")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(.secondary)
+                        Text("参数").font(.system(size: 10, weight: .semibold)).foregroundColor(palette.textMuted)
                         Text(tool.inputSummary)
                             .font(.system(size: 11, design: .monospaced))
+                            .foregroundColor(palette.textSecondary)
                             .textSelection(.enabled)
                     }
                     if !tool.output.isEmpty {
-                        Text("输出")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(.secondary)
+                        Text("输出").font(.system(size: 10, weight: .semibold)).foregroundColor(palette.textMuted)
                         ScrollView {
                             Text(tool.output)
                                 .font(.system(size: 11, design: .monospaced))
+                                .foregroundColor(palette.textPrimary)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -976,50 +979,49 @@ struct ToolCallRowCard: View {
                     }
                 }
                 .padding(10)
-                .background(Color(NSColor.textBackgroundColor).opacity(0.6))
+                .background(palette.codeBg)
             }
         }
-        .background(tool.isSubagentOrSwarm ? Color.purple.opacity(0.06) : Color.primary.opacity(0.035))
-        .cornerRadius(7)
+        .background(palette.surface)
+        .cornerRadius(8)
         .overlay(
-            RoundedRectangle(cornerRadius: 7)
-                .stroke(tool.isSubagentOrSwarm ? Color.purple.opacity(0.28) : Color.secondary.opacity(0.18), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(tool.isSubagentOrSwarm ? palette.purple.opacity(0.28) : palette.hairline, lineWidth: 1)
         )
     }
 }
 
 struct PlanChecklistCard: View {
+    @Environment(\.agyPalette) var palette
     let entries: [PlanEntry]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: "checklist")
-                    .foregroundColor(.accentColor)
-                Text("执行计划")
-                    .font(.system(size: 12.5, weight: .semibold))
+                Image(systemName: "checklist").foregroundColor(palette.accent).font(.system(size: 12))
+                Text("执行计划").font(.system(size: 12, weight: .semibold)).foregroundColor(palette.textPrimary)
                 Spacer()
                 let done = entries.filter { $0.status == "completed" }.count
                 Text("\(done)/\(entries.count)")
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundColor(palette.textMuted)
             }
             ForEach(entries) { entry in
                 HStack(spacing: 7) {
                     Image(systemName: iconFor(entry.status))
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 11))
                         .foregroundColor(colorFor(entry.status))
                     Text(entry.content)
                         .font(.system(size: 12))
                         .strikethrough(entry.status == "completed")
-                        .foregroundColor(entry.status == "completed" ? .secondary : .primary)
+                        .foregroundColor(entry.status == "completed" ? palette.textMuted : palette.textPrimary)
                 }
             }
         }
         .padding(12)
-        .background(Color.accentColor.opacity(0.06))
-        .cornerRadius(9)
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.accentColor.opacity(0.22), lineWidth: 1))
+        .background(palette.surface)
+        .cornerRadius(10)
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.hairline, lineWidth: 1))
     }
 
     private func iconFor(_ status: String) -> String {
@@ -1032,59 +1034,48 @@ struct PlanChecklistCard: View {
 
     private func colorFor(_ status: String) -> Color {
         switch status {
-        case "completed": return .green
-        case "in_progress": return .blue
-        default: return .secondary
+        case "completed": return palette.green
+        case "in_progress": return palette.accent
+        default: return palette.textMuted
         }
     }
 }
 
 struct PermissionRequestCard: View {
+    @Environment(\.agyPalette) var palette
     let request: PermissionRequest
     let onRespond: (String?) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
-                Image(systemName: "hand.raised.fill")
-                    .foregroundColor(.orange)
-                Text("需要权限审批")
-                    .font(.system(size: 12.5, weight: .bold))
-                Text(request.title)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .lineLimit(1)
+                Image(systemName: "hand.raised.fill").foregroundColor(palette.amber)
+                Text("需要权限审批").font(.system(size: 12.5, weight: .semibold)).foregroundColor(palette.textPrimary)
+                Text(request.title).font(.system(size: 12)).foregroundColor(palette.textSecondary).lineLimit(1)
                 Spacer()
             }
             if !request.details.isEmpty {
                 Text(request.details)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundColor(.secondary)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(palette.textSecondary)
                     .lineLimit(4)
                     .textSelection(.enabled)
             }
             HStack(spacing: 8) {
                 ForEach(request.options) { opt in
                     let isReject = opt.kind.contains("reject")
-                    Button(opt.name) {
-                        onRespond(opt.id)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(isReject ? .red : .accentColor)
-                    .controlSize(.small)
+                    Button(opt.name) { onRespond(opt.id) }
+                        .buttonStyle(.borderedProminent)
+                        .tint(isReject ? .red : .accentColor)
+                        .controlSize(.small)
                 }
                 Spacer()
-                Button("取消") {
-                    onRespond(nil)
-                }
-                .controlSize(.small)
+                Button("取消") { onRespond(nil) }.controlSize(.small)
             }
         }
         .padding(12)
-        .background(Color(NSColor.controlBackgroundColor))
-        .cornerRadius(9)
-        .overlay(
-            RoundedRectangle(cornerRadius: 9)
-                .stroke(Color.orange.opacity(0.6), lineWidth: 1.2)
-        )
+        .background(palette.surfaceElevated)
+        .cornerRadius(10)
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.amber.opacity(0.5), lineWidth: 1))
     }
 }

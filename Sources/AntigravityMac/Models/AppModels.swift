@@ -65,20 +65,30 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 }
 
 enum InspectorTab: String, CaseIterable, Identifiable {
-    case reviewChanges = "审查变更"
-    case liveBrowser = "实时浏览器"
-    case artifacts = "产物"
-    case activity = "活动与多代理"
-    case terminal = "终端与日志"
+    case overview = "Overview"
+    case files = "Files"
+    case reviewChanges = "Review"
+    case liveBrowser = "Browser"
+    case terminal = "Terminal"
 
     var id: String { rawValue }
 
+    var localizedTitle: String {
+        switch self {
+        case .overview: return "总览"
+        case .files: return "文件"
+        case .reviewChanges: return "审查"
+        case .liveBrowser: return "浏览器"
+        case .terminal: return "终端"
+        }
+    }
+
     var icon: String {
         switch self {
+        case .overview: return "square.grid.2x2"
+        case .files: return "folder"
         case .reviewChanges: return "doc.badge.gearshape"
         case .liveBrowser: return "safari"
-        case .artifacts: return "doc.richtext"
-        case .activity: return "list.bullet.rectangle"
         case .terminal: return "terminal"
         }
     }
@@ -86,7 +96,31 @@ enum InspectorTab: String, CaseIterable, Identifiable {
     var isEngineeringOnly: Bool {
         switch self {
         case .reviewChanges, .terminal: return true
-        case .liveBrowser, .artifacts, .activity: return false
+        case .overview, .files, .liveBrowser: return false
+        }
+    }
+}
+
+enum ConversationWidthMode: String, CaseIterable, Identifiable, Codable {
+    case standard = "standard"
+    case wide = "wide"
+    case full = "full"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .standard: return "标准 (760px)"
+        case .wide: return "宽屏 (960px)"
+        case .full: return "铺满窗口"
+        }
+    }
+
+    var maxWidth: CGFloat {
+        switch self {
+        case .standard: return 760
+        case .wide: return 960
+        case .full: return .infinity
         }
     }
 }
@@ -547,7 +581,8 @@ struct AppPreferences: Codable {
     var hubPort: Int = 4400
     var defaultBrowserURL: String = "http://localhost:3000"
     var appearance: String = "system"
-    var fontSize: Double = 13.5
+    var conversationWidth: ConversationWidthMode = .standard
+    var fontSize: Double = 14.0
 }
 
 // MARK: - Settings JSON Bridge Model
