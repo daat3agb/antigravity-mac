@@ -41,25 +41,35 @@ enum InterfaceLayoutMode: String, CaseIterable, Identifiable, Codable {
 }
 
 enum SidebarSection: String, CaseIterable, Identifiable {
-    case conversations = "对话"
-    case projects = "项目"
-    case scheduledTasks = "定时任务"
-    case customizations = "插件与扩展"
-    case usageAndServer = "额度与服务"
-    case webHub = "官方 Hub"
-    case settings = "设置"
+    case conversations = "Conversations"
+    case automations = "Automations"
+    case plugins = "Plugins"
+    case powertools = "Powertools"
+    case settings = "Settings"
 
     var id: String { rawValue }
 
     var icon: String {
         switch self {
         case .conversations: return "bubble.left.and.bubble.right"
-        case .projects: return "folder"
-        case .scheduledTasks: return "clock.arrow.circlepath"
-        case .customizations: return "puzzlepiece.extension"
-        case .usageAndServer: return "gauge"
-        case .webHub: return "globe"
+        case .automations: return "clock.arrow.circlepath"
+        case .plugins: return "square.grid.2x2"
+        case .powertools: return "slider.horizontal.3"
         case .settings: return "gearshape"
+        }
+    }
+}
+
+enum ExecutionTargetKind: String, CaseIterable, Identifiable, Codable {
+    case localCheckout = "Local Checkout"
+    case newWorktree = "New Git Worktree"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .localCheckout: return "macwindow"
+        case .newWorktree: return "arrow.triangle.branch"
         }
     }
 }

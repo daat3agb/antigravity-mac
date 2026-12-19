@@ -8,8 +8,13 @@ final class AppState: ObservableObject {
     // Navigation
     @Published var selectedSection: SidebarSection = .conversations
     @Published var selectedInspectorTab: InspectorTab = .overview
-    @Published var showInspector: Bool = true
+    @Published var showSidebar: Bool = true
+    @Published var showInspector: Bool = false
+    @Published var showQuickSearch: Bool = false
     @Published var searchText: String = ""
+    @Published var executionTarget: ExecutionTargetKind = .localCheckout
+    @Published var navHistory: [SidebarSection] = [.conversations]
+    @Published var navHistoryIndex: Int = 0
 
     // Antigravity 2.0 Diff Review, Live Browser, Composer Bridge
     @Published var diffFilterMode: DiffFilterMode = .uncommitted
@@ -225,6 +230,58 @@ final class AppState: ObservableObject {
             mode: diffFilterMode,
             baseBranch: activeConversation?.worktreeInfo?.baseBranch
         )
+    }
+
+    // MARK: - Navigation History & Open IDE
+
+    func navigateTo(_ section: SidebarSection) {
+        if selectedSection != section {
+            if navHistoryIndex < navHistory.count - 1 {
+                navHistory.removeSubrange((navHistoryIndex + 1)...)
+            }
+            navHistory.append(section)
+            navHistoryIndex = navHistory.count - 1
+            selectedSection = section
+        }
+        if section == .plugins {
+            Task { await refreshCustomizations() }
+        } else if section == .powertools {
+            Task { await refreshUsageAndServer() }
+        }
+    }
+
+    var canGoBack: Bool { navHistoryIndex > 0 }
+    var canGoForward: Bool { navHistoryIndex < navHistory.count - 1 }
+
+    func goBack() {
+        guard canGoBack else { return }
+        navHistoryIndex -= 1
+        selectedSection = navHistory[navHistoryIndex]
+    }
+
+    func goForward() {
+        guard canGoForward else { return }
+        navHistoryIndex += 1
+        selectedSection = navHistory[navHistoryIndex]
+    }
+
+    func openCurrentWorkspaceInIDE() {
+        let cwd = activeWorkingDirectory
+        let folderURL = URL(fileURLWithPath: cwd)
+        let ideCandidates = [
+            "/Applications/Antigravity IDE.app",
+            "/Applications/Visual Studio Code.app",
+            "/Applications/Cursor.app",
+            "/Applications/Zed.app"
+        ]
+        for appPath in ideCandidates where FileManager.default.fileExists(atPath: appPath) {
+            let appURL = URL(fileURLWithPath: appPath)
+            let config = NSWorkspace.OpenConfiguration()
+            NSWorkspace.shared.open([folderURL], withApplicationAt: appURL, configuration: config) { _, _ in }
+            showToast("已在 \(appURL.deletingPathExtension().lastPathComponent) 中打开工作区")
+            return
+        }
+        NSWorkspace.shared.open(folderURL)
     }
 
     // MARK: - Antigravity 2.0 Layout, Worktrees, Review Comments & Browser Bridge
@@ -515,7 +572,7 @@ final class AppState: ObservableObject {
             return
         }
         if trimmed == "/usage" {
-            selectedSection = .usageAndServer
+            navigateTo(.powertools)
             Task { await refreshUsageAndServer() }
             return
         }

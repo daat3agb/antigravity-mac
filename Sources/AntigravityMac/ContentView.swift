@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// Configures the macOS NSWindow for a seamless unified transparent titlebar
-/// (zero gray titlebar bar, native traffic lights floating cleanly over the sidebar).
+/// matching the official Antigravity desktop chrome.
 private struct UnifiedWindowConfigurator: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
@@ -44,46 +44,205 @@ struct ContentView: View {
             UnifiedWindowConfigurator()
                 .frame(width: 0, height: 0)
 
-            HSplitView {
-                // Left Sidebar
-                SidebarView()
-                    .frame(minWidth: 235, idealWidth: 260, maxWidth: 320)
+            VStack(spacing: 0) {
+                // Official Antigravity Unified 36px Top Strip (Traffic Lights | Sidebar/Back/Fwd/Search ... More/Open IDE/Right Panel)
+                officialTopChromeBar
+                Rectangle().fill(palette.hairline).frame(height: 1)
 
-                // Center Main Content
-                mainContent
-                    .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
+                // Optional Quick Search Strip when magnifying glass is clicked
+                if appState.showQuickSearch {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 12))
+                            .foregroundColor(palette.textMuted)
+                        TextField("Search conversations...", text: $appState.searchText)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12.5))
+                        if !appState.searchText.isEmpty {
+                            Button(action: { appState.searchText = "" }) {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(palette.textMuted)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Button("Done") {
+                            appState.showQuickSearch = false
+                        }
+                        .font(.system(size: 11.5))
+                        .buttonStyle(.plain)
+                        .foregroundColor(palette.textSecondary)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 7)
+                    .background(palette.sidebarBg)
+                    Rectangle().fill(palette.hairline).frame(height: 1)
+                }
 
-                // Right Auxiliary Panel (Overview / Files / Review / Browser / Terminal)
-                if appState.selectedSection == .conversations && appState.showInspector {
-                    InspectorPaneView()
-                        .frame(minWidth: 300, idealWidth: 360, maxWidth: 520)
+                // Main Split Body
+                HSplitView {
+                    if appState.showSidebar {
+                        SidebarView()
+                            .frame(minWidth: 210, idealWidth: 226, maxWidth: 290)
+                    }
+
+                    mainContent
+                        .frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
+
+                    if appState.selectedSection == .conversations && appState.showInspector {
+                        InspectorPaneView()
+                            .frame(minWidth: 300, idealWidth: 360, maxWidth: 520)
+                    }
                 }
             }
             .background(palette.canvasBg)
             .ignoresSafeArea(.container, edges: .top)
-            .frame(minWidth: 1000, minHeight: 640)
+            .frame(minWidth: 960, minHeight: 620)
 
-            // Toast Banner
+            // Toast Notification
             if let toast = appState.toastMessage {
                 Text(toast)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundColor(palette.ctaFg)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(palette.ctaBg.opacity(0.92))
                     .cornerRadius(9)
-                    .shadow(color: Color.black.opacity(0.22), radius: 10, y: 4)
+                    .shadow(color: Color.black.opacity(0.18), radius: 10, y: 4)
                     .padding(.bottom, 20)
                     .transition(.opacity)
             }
         }
         .environment(\.agyPalette, palette)
-        .onAppear {
-            applySavedAppearance()
+        .onAppear { applySavedAppearance() }
+        .onChange(of: appState.preferences.appearance) { _ in applySavedAppearance() }
+    }
+
+    // MARK: - Official Antigravity Top Chrome Bar (36px, exact icon alignment)
+
+    private var officialTopChromeBar: some View {
+        HStack(spacing: 0) {
+            // Left space reserved for native macOS traffic light buttons (● ● ●)
+            Spacer().frame(width: 76)
+
+            // Left toolbar icons: Sidebar Toggle, Back, Forward, Search
+            HStack(spacing: 4) {
+                topIconButton("sidebar.left", active: appState.showSidebar, help: "Toggle Sidebar") {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        appState.showSidebar.toggle()
+                    }
+                }
+                topIconButton("arrow.left", disabled: !appState.canGoBack, help: "Back") {
+                    appState.goBack()
+                }
+                topIconButton("arrow.right", disabled: !appState.canGoForward, help: "Forward") {
+                    appState.goForward()
+                }
+                topIconButton("magnifyingglass", active: appState.showQuickSearch, help: "Search Conversations") {
+                    withAnimation(.easeInOut(duration: 0.14)) {
+                        appState.showQuickSearch.toggle()
+                    }
+                }
+            }
+
+            Spacer()
+
+            // Subtle active conversation title ONLY when viewing a non-empty conversation
+            if appState.selectedSection == .conversations,
+               let conv = appState.activeConversation,
+               !conv.messages.isEmpty {
+                HStack(spacing: 6) {
+                    Text(conv.title)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(palette.textSecondary)
+                        .lineLimit(1)
+                    if let wt = conv.worktreeInfo {
+                        Text(wt.branchName)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(palette.purple)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(palette.purple.opacity(0.12))
+                            .cornerRadius(4)
+                    }
+                }
+                .frame(maxWidth: 380)
+            }
+
+            Spacer()
+
+            // Right toolbar controls: ⋮ More, Open IDE, Right Panel Toggle
+            HStack(spacing: 6) {
+                Menu {
+                    Button(action: { appState.createWorktreeConversation() }) {
+                        Label("New Git Worktree Thread", systemImage: "arrow.triangle.branch")
+                    }
+                    Button(action: {
+                        let next: InterfaceLayoutMode = appState.preferences.layoutMode == .softwareEngineering ? .knowledgeWork : .softwareEngineering
+                        appState.setLayoutMode(next)
+                    }) {
+                        Label("Switch Layout: \(appState.preferences.layoutMode == .softwareEngineering ? "Knowledge Work" : "Software Engineering")", systemImage: "rectangle.3.group")
+                    }
+                    Divider()
+                    Button(action: { appState.installBundledCLIToShellPath() }) {
+                        Label("Install 'agy' CLI to Terminal", systemImage: "terminal")
+                    }
+                    Button(action: { appState.openInteractiveLoginInTerminal() }) {
+                        Label("Sign in with Google (agy login)", systemImage: "person.badge.key")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .rotationEffect(.degrees(90))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(palette.textSecondary)
+                        .frame(width: 26, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .frame(width: 26)
+                .help("More Actions")
+
+                Button(action: { appState.openCurrentWorkspaceInIDE() }) {
+                    Text("Open IDE")
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundColor(palette.textPrimary.opacity(0.85))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .agyHoverRow(isSelected: false, cornerRadius: 6)
+                }
+                .buttonStyle(.plain)
+                .help("Open current workspace in Antigravity IDE / Editor")
+
+                topIconButton("sidebar.right", active: appState.showInspector, help: "Toggle Auxiliary Panel (⌘\\)") {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        appState.showInspector.toggle()
+                    }
+                }
+            }
+            .padding(.trailing, 10)
         }
-        .onChange(of: appState.preferences.appearance) { _ in
-            applySavedAppearance()
+        .frame(height: 36)
+        .background(palette.sidebarBg)
+    }
+
+    private func topIconButton(
+        _ systemName: String,
+        active: Bool = false,
+        disabled: Bool = false,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 12.5, weight: .regular))
+                .foregroundColor(disabled ? palette.textMuted.opacity(0.4) : (active ? palette.textPrimary : palette.textSecondary))
+                .frame(width: 26, height: 24)
+                .background(active ? palette.surfaceHover : Color.clear)
+                .cornerRadius(6)
         }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .help(help)
     }
 
     @ViewBuilder
@@ -91,29 +250,17 @@ struct ContentView: View {
         switch appState.selectedSection {
         case .conversations:
             ChatCanvasView()
-        case .projects:
-            ProjectsView()
-                .padding(.top, 26)
-                .background(palette.canvasBg)
-        case .scheduledTasks:
+        case .automations:
             ScheduledTasksView()
-                .padding(.top, 26)
                 .background(palette.canvasBg)
-        case .customizations:
+        case .plugins:
             CustomizationsView()
-                .padding(.top, 26)
                 .background(palette.canvasBg)
-        case .usageAndServer:
-            UsageAndServerView()
-                .padding(.top, 26)
-                .background(palette.canvasBg)
-        case .webHub:
-            WebHubView()
-                .padding(.top, 26)
+        case .powertools:
+            PowertoolsView()
                 .background(palette.canvasBg)
         case .settings:
             SettingsView()
-                .padding(.top, 26)
                 .background(palette.canvasBg)
         }
     }
