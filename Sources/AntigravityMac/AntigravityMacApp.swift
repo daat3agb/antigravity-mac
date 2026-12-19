@@ -1,0 +1,67 @@
+import SwiftUI
+import AppKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var onTerminate: (() -> Void)?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        return false
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        onTerminate?()
+    }
+}
+
+@main
+struct AntigravityMacApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+    @StateObject private var appState = AppState()
+
+    var body: some Scene {
+        WindowGroup("Antigravity") {
+            ContentView()
+                .environmentObject(appState)
+                .onAppear {
+                    appDelegate.onTerminate = { [weak appState] in
+                        Task { @MainActor in
+                            appState?.shutdown()
+                        }
+                    }
+                }
+        }
+        .windowStyle(.titleBar)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("新建对话") {
+                    appState.createNewConversation()
+                }
+                .keyboardShortcut("n", modifiers: .command)
+            }
+            CommandGroup(after: .sidebar) {
+                Button(appState.showInspector ? "隐藏辅助面板" : "显示辅助面板") {
+                    appState.showInspector.toggle()
+                }
+                .keyboardShortcut("\\", modifiers: .command)
+            }
+            CommandGroup(replacing: .appSettings) {
+                Button("设置...") {
+                    appState.selectedSection = .settings
+                }
+                .keyboardShortcut(",", modifiers: .command)
+                Divider()
+                Button("安装命令行工具 'agy' 到终端") {
+                    appState.installBundledCLIToShellPath()
+                }
+                Button("登录 Google 账号 (agy login)") {
+                    appState.openInteractiveLoginInTerminal()
+                }
+            }
+        }
+    }
+}

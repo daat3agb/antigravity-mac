@@ -1,0 +1,11 @@
+# Build artifacts & bundles (uploaded via GitHub Releases instead of git blobs)
+.build/
+dist/
+*.dmg
+*.app
+
+# macOS metadata
+.DS_Store
+*.swp
+*~
+.swiftpm/
