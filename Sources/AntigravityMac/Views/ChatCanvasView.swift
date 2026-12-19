@@ -40,6 +40,10 @@ struct ChatCanvasView: View {
     @State private var showMentionPopover: Bool = false
     @State private var showModelPopover: Bool = false
     @State private var showPermissionsPopover: Bool = false
+    @State private var showHostPopover: Bool = false
+    @State private var showProjectPopover: Bool = false
+    @State private var showCheckoutPopover: Bool = false
+    @State private var showPlusPopover: Bool = false
     @State private var hoveredModelId: String = ""
     @State private var isDropTargeted: Bool = false
 
@@ -471,69 +475,121 @@ struct ChatCanvasView: View {
         let checkoutIcon = conv.worktreeInfo != nil ? "arrow.triangle.branch" : "macwindow"
         let checkoutText = conv.worktreeInfo?.branchName ?? appState.executionTarget.rawValue
 
-        return HStack(spacing: 14) {
-            Menu {
-                Button(action: {}) {
-                    Label("This Computer", systemImage: "checkmark")
-                }
-                Divider()
-                Button("Open Remote Control Settings") {
-                    appState.openSettings(.environments)
-                }
-            } label: {
+        return HStack(spacing: 12) {
+            Button(action: { showHostPopover.toggle() }) {
                 composerHeaderItem(icon: "laptopcomputer", text: "This Computer")
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .agyHoverRow(isSelected: showHostPopover, cornerRadius: 5)
             }
-            .menuStyle(.borderlessButton)
+            .buttonStyle(.plain)
+            .popover(isPresented: $showHostPopover, arrowEdge: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    composerPopoverRow(icon: "laptopcomputer", title: "This Computer", selected: true) {
+                        showHostPopover = false
+                    }
+                    Divider().padding(.vertical, 3)
+                    composerPopoverRow(icon: "macwindow.on.rectangle", title: "Remote Control Settings...", selected: false) {
+                        showHostPopover = false
+                        appState.openSettings(.environments)
+                    }
+                }
+                .padding(6)
+                .frame(width: 215)
+                .background(palette.surfaceElevated)
+                .environment(\.agyPalette, palette)
+            }
 
-            Menu {
-                ForEach(appState.projects) { proj in
-                    Button(action: {
-                        appState.activeProjectId = proj.id
-                        appState.updateActiveConversationSettings(workingDirectory: proj.path)
-                    }) {
-                        Label(proj.name, systemImage: proj.path == conv.workingDirectory ? "checkmark" : "folder")
-                    }
-                }
-                Divider()
-                Button(action: {
-                    if let url = NativeFilePicker.chooseDirectory(title: "Choose Workspace Folder") {
-                        appState.addProject(url: url)
-                        appState.updateActiveConversationSettings(workingDirectory: url.path)
-                    }
-                }) {
-                    Label("Open Folder...", systemImage: "folder.badge.plus")
-                }
-            } label: {
+            Button(action: { showProjectPopover.toggle() }) {
                 composerHeaderItem(icon: "folder", text: folderName)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .agyHoverRow(isSelected: showProjectPopover, cornerRadius: 5)
             }
-            .menuStyle(.borderlessButton)
+            .buttonStyle(.plain)
+            .popover(isPresented: $showProjectPopover, arrowEdge: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(appState.projects) { proj in
+                        composerPopoverRow(icon: "folder", title: proj.name, selected: proj.path == conv.workingDirectory) {
+                            appState.activeProjectId = proj.id
+                            appState.updateActiveConversationSettings(workingDirectory: proj.path)
+                            showProjectPopover = false
+                        }
+                    }
+                    Divider().padding(.vertical, 3)
+                    composerPopoverRow(icon: "folder.badge.plus", title: "Open Folder...", selected: false) {
+                        showProjectPopover = false
+                        if let url = NativeFilePicker.chooseDirectory(title: "Choose Workspace Folder") {
+                            appState.addProject(url: url)
+                            appState.updateActiveConversationSettings(workingDirectory: url.path)
+                        }
+                    }
+                }
+                .padding(6)
+                .frame(width: 225)
+                .background(palette.surfaceElevated)
+                .environment(\.agyPalette, palette)
+            }
 
             if isEngineeringLayout {
-                Menu {
-                    Button(action: {
-                        appState.executionTarget = .localCheckout
-                    }) {
-                        Label("Local Checkout", systemImage: conv.worktreeInfo == nil ? "checkmark" : "macwindow")
-                    }
-                    Button(action: {
-                        appState.executionTarget = .newWorktree
-                        if conv.worktreeInfo == nil {
-                            appState.createWorktreeConversation(title: conv.title == "新对话" ? "Worktree Thread" : conv.title)
-                        }
-                    }) {
-                        Label("New Git Worktree", systemImage: conv.worktreeInfo != nil ? "checkmark" : "arrow.triangle.branch")
-                    }
-                } label: {
+                Button(action: { showCheckoutPopover.toggle() }) {
                     composerHeaderItem(icon: checkoutIcon, text: checkoutText)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .agyHoverRow(isSelected: showCheckoutPopover, cornerRadius: 5)
                 }
-                .menuStyle(.borderlessButton)
+                .buttonStyle(.plain)
+                .popover(isPresented: $showCheckoutPopover, arrowEdge: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        composerPopoverRow(icon: "macwindow", title: "Local Checkout", selected: conv.worktreeInfo == nil) {
+                            appState.executionTarget = .localCheckout
+                            showCheckoutPopover = false
+                        }
+                        composerPopoverRow(icon: "arrow.triangle.branch", title: "New Git Worktree", selected: conv.worktreeInfo != nil) {
+                            appState.executionTarget = .newWorktree
+                            showCheckoutPopover = false
+                            if conv.worktreeInfo == nil {
+                                appState.createWorktreeConversation(title: conv.title == "新对话" ? "Worktree Thread" : conv.title)
+                            }
+                        }
+                    }
+                    .padding(6)
+                    .frame(width: 205)
+                    .background(palette.surfaceElevated)
+                    .environment(\.agyPalette, palette)
+                }
             }
 
             Spacer()
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 9)
-        .padding(.bottom, 7)
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+    }
+
+    private func composerPopoverRow(icon: String, title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(palette.textSecondary)
+                    .frame(width: 15)
+                Text(title)
+                    .font(.system(size: 12.5, weight: selected ? .medium : .regular))
+                    .foregroundColor(palette.textPrimary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(palette.textPrimary)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6.5)
+            .agyHoverRow(isSelected: selected, cornerRadius: 7)
+        }
+        .buttonStyle(.plain)
     }
 
     private func composerInnerWhiteCard(conv: ConversationThread) -> some View {
@@ -638,26 +694,36 @@ struct ChatCanvasView: View {
         .help(voiceService.isRecording ? "Stop Dictation" : "Voice Dictation")
     }
 
-    // Official Cascading Model + Thinking Effort Popover (Matches Screenshot 4!)
+    // Official Cascading Model + Thinking Effort Popover (Single clean line, zero raw CLI slugs!)
     private func composerModelPopoverTrigger(conv: ConversationThread) -> some View {
-        Button(action: {
+        let display = OfficialModelCatalog.composerDisplay(modelId: conv.model, effort: conv.effort)
+        return Button(action: {
             hoveredModelId = conv.model
             showModelPopover.toggle()
         }) {
             HStack(spacing: 5) {
-                Image(systemName: "sparkle")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(palette.accent)
-                Text(currentModelShortName(conv.model))
+                if display.iconStyle == .partnerSun {
+                    Image(systemName: "sun.max.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(Color(hex: 0xC86A42))
+                } else {
+                    Image(systemName: "sparkle")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(palette.accent)
+                }
+                Text(display.name)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(palette.textPrimary)
-                Text(conv.effort.displayName)
+                    .lineLimit(1)
+                Text(display.sublabel)
                     .font(.system(size: 12, weight: .regular))
                     .foregroundColor(palette.textMuted)
+                    .lineLimit(1)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8.5, weight: .medium))
                     .foregroundColor(palette.textMuted)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
             .agyHoverRow(isSelected: showModelPopover, cornerRadius: 6)
@@ -737,40 +803,51 @@ struct ChatCanvasView: View {
     }
 
     private var composerPlusMenu: some View {
-        Menu {
-            Button(action: {
-                for u in NativeFilePicker.chooseFiles() {
-                    draftAttachments.append(NativeFilePicker.makeAttachment(from: u))
+        Button(action: { showPlusPopover.toggle() }) {
+            Image(systemName: "plus")
+                .font(.system(size: 13.5, weight: .regular))
+                .foregroundColor(palette.textSecondary)
+                .frame(width: 24, height: 24)
+                .agyHoverRow(isSelected: showPlusPopover, cornerRadius: 6)
+        }
+        .buttonStyle(.plain)
+        .help("Attach files or insert actions")
+        .popover(isPresented: $showPlusPopover, arrowEdge: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                composerPopoverRow(icon: "paperclip", title: "Attach Images or Files...", selected: false) {
+                    showPlusPopover = false
+                    for u in NativeFilePicker.chooseFiles() {
+                        draftAttachments.append(NativeFilePicker.makeAttachment(from: u))
+                    }
                 }
-            }) { Label("Attach Images or Files...", systemImage: "paperclip") }
-            Button(action: {
-                draftText += "@"
-                updateAutocompletePopovers(for: draftText)
-            }) { Label("Mention Workspace File (@)", systemImage: "at") }
-            Button(action: {
-                if !draftText.hasPrefix("/") { draftText = "/" + draftText }
-                showSlashPopover = true
-            }) { Label("Slash Commands (/)", systemImage: "command") }
-            if isEngineeringLayout {
-                Divider()
-                Button(action: { draftText = "/swarm " + draftText }) {
-                    Label("Start Multi-Agent /swarm", systemImage: "person.3.sequence")
+                composerPopoverRow(icon: "at", title: "Mention Workspace File (@)", selected: false) {
+                    showPlusPopover = false
+                    draftText += "@"
+                    updateAutocompletePopovers(for: draftText)
                 }
-                Button(action: {
-                    appState.selectedInspectorTab = .liveBrowser
-                    appState.showInspector = true
-                }) {
-                    Label("Open Live Browser", systemImage: "safari")
+                composerPopoverRow(icon: "command", title: "Slash Commands (/)", selected: false) {
+                    showPlusPopover = false
+                    if !draftText.hasPrefix("/") { draftText = "/" + draftText }
+                    showSlashPopover = true
+                }
+                if isEngineeringLayout {
+                    Divider().padding(.vertical, 3)
+                    composerPopoverRow(icon: "person.3.sequence", title: "Start Multi-Agent /swarm", selected: false) {
+                        showPlusPopover = false
+                        draftText = "/swarm " + draftText
+                    }
+                    composerPopoverRow(icon: "safari", title: "Open Live Browser", selected: false) {
+                        showPlusPopover = false
+                        appState.selectedInspectorTab = .liveBrowser
+                        appState.showInspector = true
+                    }
                 }
             }
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 13, weight: .regular))
-                .foregroundColor(palette.textSecondary)
-                .frame(width: 22, height: 22)
+            .padding(6)
+            .frame(width: 225)
+            .background(palette.surfaceElevated)
+            .environment(\.agyPalette, palette)
         }
-        .menuStyle(.borderlessButton)
-        .frame(width: 22)
     }
 
     private func composerModelMenu(conv: ConversationThread) -> some View {

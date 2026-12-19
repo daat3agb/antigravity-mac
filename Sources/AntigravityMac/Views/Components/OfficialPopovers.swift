@@ -1,7 +1,155 @@
 import SwiftUI
 import AppKit
 
+// MARK: - Canonical Official Antigravity Model Family Catalog
+
+/// Maps raw `agy models` CLI slugs (e.g. `gemini-4-carbon-low`, `claude-opus-5-5-high`, `gemini-pro-orchestrator-neon`)
+/// into the clean 7-family Official Antigravity UI hierarchy so raw CLI slugs and duplicate effort rows never leak into the UI.
+struct OfficialModelFamily: Identifiable, Hashable {
+    enum IconStyle {
+        case geminiSparkle
+        case partnerSun
+        case orchestrator
+    }
+
+    let id: String                // e.g. "gemini-neon", "gemini-carbon", "claude-opus-5-5"
+    let displayName: String       // e.g. "Gemini Neon", "Gemini Carbon", "Claude Opus 5.5"
+    let defaultEffort: ReasoningEffort
+    let supportedEfforts: [ReasoningEffort]
+    let isNew: Bool
+    let iconStyle: IconStyle
+    let orchestratorSublabel: String?
+}
+
+enum OfficialModelCatalog {
+    static let families: [OfficialModelFamily] = [
+        .init(id: "gemini-neon", displayName: "Gemini Neon", defaultEffort: .high, supportedEfforts: [.low, .medium, .high, .xhigh], isNew: true, iconStyle: .geminiSparkle, orchestratorSublabel: nil),
+        .init(id: "gemini-carbon", displayName: "Gemini Carbon", defaultEffort: .medium, supportedEfforts: [.low, .medium, .high], isNew: false, iconStyle: .geminiSparkle, orchestratorSublabel: nil),
+        .init(id: "gemini-helium", displayName: "Gemini Helium", defaultEffort: .medium, supportedEfforts: [.low, .medium, .high, .xhigh], isNew: true, iconStyle: .geminiSparkle, orchestratorSublabel: nil),
+        .init(id: "gemini-hydrogen", displayName: "Gemini Hydrogen", defaultEffort: .medium, supportedEfforts: [.low, .medium, .high, .xhigh], isNew: false, iconStyle: .geminiSparkle, orchestratorSublabel: nil),
+        .init(id: "orchestrator", displayName: "Orchestrator", defaultEffort: .high, supportedEfforts: [.medium, .high], isNew: true, iconStyle: .orchestrator, orchestratorSublabel: "Gemini Carbon High"),
+        .init(id: "claude-opus-5-5", displayName: "Claude Opus 5.5", defaultEffort: .high, supportedEfforts: [.low, .medium, .high], isNew: false, iconStyle: .partnerSun, orchestratorSublabel: nil),
+        .init(id: "claude-sonnet-5-5", displayName: "Claude Sonnet 5.5", defaultEffort: .medium, supportedEfforts: [.low, .medium, .high], isNew: false, iconStyle: .partnerSun, orchestratorSublabel: nil)
+    ]
+
+    /// Detects the clean family + effort from any saved CLI model ID or alias.
+    static func resolveFamilyAndEffort(modelId: String, fallbackEffort: ReasoningEffort) -> (family: OfficialModelFamily, effort: ReasoningEffort) {
+        let lower = modelId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        // Extract effort suffix from CLI slug if present (e.g. gemini-4-carbon-low -> .low)
+        var detectedEffort = fallbackEffort
+        if lower.hasSuffix("-xhigh") { detectedEffort = .xhigh }
+        else if lower.hasSuffix("-high") { detectedEffort = .high }
+        else if lower.hasSuffix("-medium") { detectedEffort = .medium }
+        else if lower.hasSuffix("-low") { detectedEffort = .low }
+
+        if lower.contains("orchestrator") {
+            let eff: ReasoningEffort = lower.contains("carbon") ? .high : .medium
+            return (families[4], eff)
+        }
+        if lower.contains("carbon") || lower == "pro" {
+            let clamped = families[1].supportedEfforts.contains(detectedEffort) ? detectedEffort : .high
+            return (families[1], clamped)
+        }
+        if lower.contains("helium") || lower == "flash" {
+            let clamped = families[2].supportedEfforts.contains(detectedEffort) ? detectedEffort : .medium
+            return (families[2], clamped)
+        }
+        if lower.contains("hydrogen") || lower == "flash_lite" {
+            let clamped = families[3].supportedEfforts.contains(detectedEffort) ? detectedEffort : .medium
+            return (families[3], clamped)
+        }
+        if lower.contains("claude-opus") || lower.contains("opus") {
+            let clamped = families[5].supportedEfforts.contains(detectedEffort) ? detectedEffort : .high
+            return (families[5], clamped)
+        }
+        if lower.contains("claude-sonnet") || lower.contains("sonnet") {
+            let clamped = families[6].supportedEfforts.contains(detectedEffort) ? detectedEffort : .medium
+            return (families[6], clamped)
+        }
+        // Default / empty / neon -> Gemini Neon
+        let clamped = families[0].supportedEfforts.contains(detectedEffort) ? detectedEffort : .high
+        return (families[0], clamped)
+    }
+
+    /// Maps a selected UI (family, effort) back to the exact CLI model slug reported by `agy models`.
+    static func resolveCLISlug(familyId: String, effort: ReasoningEffort, cliModels: [AgyModelInfo]) -> String {
+        let suffix: String = {
+            switch effort {
+            case .low: return "low"
+            case .medium: return "medium"
+            case .high: return "high"
+            case .xhigh, .max: return "xhigh"
+            case .none: return "low"
+            }
+        }()
+
+        // Try exact match against live `agy models` first
+        let ids = cliModels.map { $0.id }
+        switch familyId {
+        case "gemini-neon":
+            if let hit = ids.first(where: { $0.lowercased().contains("neon") && !$0.lowercased().contains("orchestrator") && $0.lowercased().hasSuffix("-\(suffix)") }) {
+                return hit
+            }
+            return "gemini-4-neon-\(suffix)"
+        case "gemini-carbon":
+            let carbonSuffix = suffix == "xhigh" ? "high" : suffix
+            if let hit = ids.first(where: { $0.lowercased().contains("carbon") && !$0.lowercased().contains("orchestrator") && $0.lowercased().hasSuffix("-\(carbonSuffix)") }) {
+                return hit
+            }
+            return "gemini-4-carbon-\(carbonSuffix)"
+        case "gemini-helium":
+            if let hit = ids.first(where: { $0.lowercased().contains("helium") && $0.lowercased().hasSuffix("-\(suffix)") }) {
+                return hit
+            }
+            return "gemini-helium-\(suffix)"
+        case "gemini-hydrogen":
+            if let hit = ids.first(where: { $0.lowercased().contains("hydrogen") && $0.lowercased().hasSuffix("-\(suffix)") }) {
+                return hit
+            }
+            return "gemini-4-hydrogen-\(suffix)"
+        case "orchestrator":
+            let preferCarbon = (effort == .high)
+            if preferCarbon, let hit = ids.first(where: { $0.lowercased().contains("orchestrator") && $0.lowercased().contains("carbon") }) {
+                return hit
+            }
+            if let hit = ids.first(where: { $0.lowercased().contains("orchestrator") && $0.lowercased().contains("neon") }) {
+                return hit
+            }
+            if let anyOrch = ids.first(where: { $0.lowercased().contains("orchestrator") }) {
+                return anyOrch
+            }
+            return preferCarbon ? "gemini-pro-orchestrator-carbon" : "gemini-pro-orchestrator-neon"
+        case "claude-opus-5-5":
+            let claudeSuffix = suffix == "xhigh" ? "high" : suffix
+            if let hit = ids.first(where: { $0.lowercased().contains("claude-opus") && $0.lowercased().hasSuffix("-\(claudeSuffix)") }) {
+                return hit
+            }
+            return "claude-opus-5-5-\(claudeSuffix)"
+        case "claude-sonnet-5-5":
+            let claudeSuffix = suffix == "xhigh" ? "high" : suffix
+            if let hit = ids.first(where: { $0.lowercased().contains("claude-sonnet") && $0.lowercased().hasSuffix("-\(claudeSuffix)") }) {
+                return hit
+            }
+            return "claude-sonnet-5-5-\(claudeSuffix)"
+        default:
+            return ""
+        }
+    }
+
+    /// Clean single-line display tuple for the Composer trigger button.
+    static func composerDisplay(modelId: String, effort: ReasoningEffort) -> (iconStyle: OfficialModelFamily.IconStyle, name: String, sublabel: String) {
+        let resolved = resolveFamilyAndEffort(modelId: modelId, fallbackEffort: effort)
+        if resolved.family.id == "orchestrator" {
+            let sub = modelId.lowercased().contains("neon") ? "Gemini Neon" : "Gemini Carbon"
+            return (.orchestrator, "Orchestrator", sub)
+        }
+        return (resolved.family.iconStyle, resolved.family.displayName, resolved.effort.displayName)
+    }
+}
+
 /// Pixel-faithful Official Antigravity Model + Cascading Thinking Effort Popover (Screenshot 28).
+/// Always displays ONLY the 7 clean official model families on the left and Thinking Effort on the right.
 struct OfficialModelSelectorPopover: View {
     @Environment(\.agyPalette) var palette
     let currentModel: String
@@ -12,47 +160,17 @@ struct OfficialModelSelectorPopover: View {
     let onViewUsage: () -> Void
     let onDismiss: () -> Void
 
-    @State private var activeModelId: String = ""
+    @State private var selectedFamilyId: String = "gemini-neon"
+    @State private var focusedFamilyId: String = "gemini-neon"
     @State private var activeEffort: ReasoningEffort = .high
 
-    private struct PresetModel: Identifiable {
-        let id: String
-        let name: String
-        let defaultEffortLabel: String
-        let isNew: Bool
-        let isPartner: Bool
-        let isOrchestrator: Bool
+    private var focusedFamily: OfficialModelFamily {
+        OfficialModelCatalog.families.first(where: { $0.id == focusedFamilyId }) ?? OfficialModelCatalog.families[0]
     }
-
-    private var displayModels: [PresetModel] {
-        var list: [PresetModel] = [
-            .init(id: "", name: "Gemini Neon", defaultEffortLabel: "Extra High", isNew: true, isPartner: false, isOrchestrator: false),
-            .init(id: "pro", name: "Gemini Carbon", defaultEffortLabel: "Medium", isNew: false, isPartner: false, isOrchestrator: false),
-            .init(id: "flash", name: "Gemini Helium", defaultEffortLabel: "Medium", isNew: true, isPartner: false, isOrchestrator: false),
-            .init(id: "flash_lite", name: "Gemini Hydrogen", defaultEffortLabel: "Medium", isNew: false, isPartner: false, isOrchestrator: false),
-            .init(id: "orchestrator", name: "Orchestrator", defaultEffortLabel: "Gemini Carbon High", isNew: true, isPartner: false, isOrchestrator: true)
-        ]
-        for m in cliModels where !m.id.isEmpty {
-            if !list.contains(where: { $0.id == m.id }) {
-                let lower = m.displayName.lowercased()
-                list.append(.init(
-                    id: m.id,
-                    name: m.displayName,
-                    defaultEffortLabel: "Medium",
-                    isNew: false,
-                    isPartner: lower.contains("claude") || lower.contains("gpt"),
-                    isOrchestrator: false
-                ))
-            }
-        }
-        return list
-    }
-
-    private let efforts: [ReasoningEffort] = [.low, .medium, .high, .xhigh]
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            // Left Column: Model List + View Usage + Plan Footer
+            // Left Column: 7 Clean Official Model Families + View Usage + Plan Footer
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text("Model")
@@ -72,33 +190,26 @@ struct OfficialModelSelectorPopover: View {
                 .padding(.bottom, 6)
 
                 VStack(spacing: 1) {
-                    ForEach(displayModels) { item in
-                        let isSelected = activeModelId == item.id
+                    ForEach(OfficialModelCatalog.families) { item in
+                        let isSelected = selectedFamilyId == item.id
+                        let isFocused = focusedFamilyId == item.id
                         Button(action: {
-                            activeModelId = item.id
-                            onSelect(item.id, activeEffort)
+                            selectedFamilyId = item.id
+                            focusedFamilyId = item.id
+                            let eff = item.supportedEfforts.contains(activeEffort) ? activeEffort : item.defaultEffort
+                            activeEffort = eff
+                            let slug = OfficialModelCatalog.resolveCLISlug(familyId: item.id, effort: eff, cliModels: cliModels)
+                            onSelect(slug, eff)
                         }) {
                             HStack(spacing: 6) {
-                                if item.isPartner {
-                                    Image(systemName: "sun.max.fill")
-                                        .font(.system(size: 11))
-                                        .foregroundColor(Color(hex: 0xC86A42))
-                                        .frame(width: 14)
-                                } else if !item.isOrchestrator {
-                                    Image(systemName: "sparkle")
-                                        .font(.system(size: 10.5, weight: .semibold))
-                                        .foregroundColor(palette.accent)
-                                        .frame(width: 14)
-                                } else {
-                                    Spacer().frame(width: 14)
-                                }
+                                modelIconView(item.iconStyle)
 
-                                Text(item.name)
+                                Text(item.displayName)
                                     .font(.system(size: 12.5, weight: isSelected ? .medium : .regular))
                                     .foregroundColor(palette.textPrimary)
                                     .lineLimit(1)
 
-                                Text(isSelected ? activeEffort.displayName : item.defaultEffortLabel)
+                                Text(sublabelFor(item, isSelected: isSelected))
                                     .font(.system(size: 11.5))
                                     .foregroundColor(palette.textMuted)
                                     .lineLimit(1)
@@ -130,9 +241,14 @@ struct OfficialModelSelectorPopover: View {
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
-                            .agyHoverRow(isSelected: isSelected, cornerRadius: 7)
+                            .agyHoverRow(isSelected: isSelected || isFocused, cornerRadius: 7)
                         }
                         .buttonStyle(.plain)
+                        .onHover { hovering in
+                            if hovering {
+                                focusedFamilyId = item.id
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 4)
@@ -190,10 +306,10 @@ struct OfficialModelSelectorPopover: View {
 
             Rectangle().fill(palette.hairline).frame(width: 1)
 
-            // Right Cascading Column: Thinking Effort
+            // Right Cascading Column: Thinking Effort (or Orchestrator Preset)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text("Thinking effort")
+                    Text(focusedFamily.id == "orchestrator" ? "Orchestrator mode" : "Thinking effort")
                         .font(.system(size: 11.5, weight: .regular))
                         .foregroundColor(palette.textMuted)
                     Spacer()
@@ -205,15 +321,17 @@ struct OfficialModelSelectorPopover: View {
                 .padding(.top, 10)
                 .padding(.bottom, 6)
 
-                ForEach(efforts) { eff in
-                    let isSel = activeEffort == eff
+                ForEach(focusedFamily.supportedEfforts) { eff in
+                    let isSel = (selectedFamilyId == focusedFamily.id) && (activeEffort == eff)
                     Button(action: {
+                        selectedFamilyId = focusedFamily.id
                         activeEffort = eff
-                        onSelect(activeModelId, eff)
+                        let slug = OfficialModelCatalog.resolveCLISlug(familyId: focusedFamily.id, effort: eff, cliModels: cliModels)
+                        onSelect(slug, eff)
                         onDismiss()
                     }) {
                         HStack {
-                            Text(eff.displayName)
+                            Text(rightOptionTitle(for: focusedFamily, effort: eff))
                                 .font(.system(size: 12.5, weight: isSel ? .medium : .regular))
                                 .foregroundColor(palette.textPrimary)
                             Spacer()
@@ -236,9 +354,43 @@ struct OfficialModelSelectorPopover: View {
         }
         .background(palette.surfaceElevated)
         .onAppear {
-            activeModelId = currentModel
-            activeEffort = currentEffort
+            let resolved = OfficialModelCatalog.resolveFamilyAndEffort(modelId: currentModel, fallbackEffort: currentEffort)
+            selectedFamilyId = resolved.family.id
+            focusedFamilyId = resolved.family.id
+            activeEffort = resolved.effort
         }
+    }
+
+    @ViewBuilder
+    private func modelIconView(_ style: OfficialModelFamily.IconStyle) -> some View {
+        switch style {
+        case .geminiSparkle:
+            Image(systemName: "sparkle")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundColor(palette.accent)
+                .frame(width: 14)
+        case .partnerSun:
+            Image(systemName: "sun.max.fill")
+                .font(.system(size: 11))
+                .foregroundColor(Color(hex: 0xC86A42))
+                .frame(width: 14)
+        case .orchestrator:
+            Spacer().frame(width: 14)
+        }
+    }
+
+    private func sublabelFor(_ item: OfficialModelFamily, isSelected: Bool) -> String {
+        if item.id == "orchestrator" {
+            return (isSelected && activeEffort == .medium) ? "Gemini Neon" : "Gemini Carbon"
+        }
+        return isSelected ? activeEffort.displayName : item.defaultEffort.displayName
+    }
+
+    private func rightOptionTitle(for family: OfficialModelFamily, effort: ReasoningEffort) -> String {
+        if family.id == "orchestrator" {
+            return effort == .high ? "Gemini Carbon" : "Gemini Neon"
+        }
+        return effort.displayName
     }
 }
 

@@ -46,13 +46,19 @@ final class AgyCLIService {
                     .replacingOccurrences(of: "●", with: "")
                     .replacingOccurrences(of: "•", with: "")
                     .trimmingCharacters(in: .whitespaces)
-                // Split by 2+ spaces or tab or " - "
-                let parts = cleaned.components(separatedBy: "  ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                if let first = parts.first, !first.isEmpty {
-                    let idToken = first.components(separatedBy: .whitespaces).first ?? first
-                    let desc = parts.count > 1 ? parts.dropFirst().joined(separator: " · ") : ""
+                // Split id token from human display name (handles tab, 2+ spaces, or single space)
+                let wsTokens = cleaned.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
+                if let idToken = wsTokens.first, !idToken.isEmpty {
+                    let remainder = cleaned.dropFirst(idToken.count).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let tabOrMulti = remainder
+                        .replacingOccurrences(of: "\t", with: "  ")
+                        .components(separatedBy: "  ")
+                        .map { $0.trimmingCharacters(in: .whitespaces) }
+                        .filter { !$0.isEmpty }
+                    let label = tabOrMulti.first ?? idToken
+                    let desc = tabOrMulti.count > 1 ? tabOrMulti.dropFirst().joined(separator: " · ") : ""
                     if !parsed.contains(where: { $0.id == idToken }) {
-                        parsed.append(AgyModelInfo(id: idToken, displayName: first, description: desc, isDefault: isDef))
+                        parsed.append(AgyModelInfo(id: idToken, displayName: label, description: desc, isDefault: isDef))
                     }
                 }
             }

@@ -157,24 +157,17 @@ struct SettingsModelsUsagePane: View {
     }
 
     private func modelDropdown(selected: String, fallbackLabel: String, onPick: @escaping (String) -> Void) -> some View {
-        let label: String = {
-            if selected.isEmpty { return fallbackLabel }
-            if selected == "pro" { return "Gemini Carbon High" }
-            if selected == "flash" { return "Gemini Helium Medium" }
-            if let m = appState.availableModels.first(where: { $0.id == selected }) {
-                return m.displayName
-            }
-            return selected
-        }()
+        let display = OfficialModelCatalog.composerDisplay(modelId: selected, effort: .high)
+        let label = selected.isEmpty ? fallbackLabel : "\(display.name) \(display.sublabel)"
 
         return Menu {
-            Button("Gemini Neon Extra High") { onPick("") }
-            Button("Gemini Carbon High") { onPick("pro") }
-            Button("Gemini Helium Medium") { onPick("flash") }
-            Divider()
-            ForEach(appState.availableModels.filter { !$0.id.isEmpty }) { m in
-                Button(m.displayName) { onPick(m.id) }
-            }
+            Button("Gemini Neon Extra High") { onPick("gemini-4-neon-xhigh") }
+            Button("Gemini Neon High") { onPick("gemini-4-neon-high") }
+            Button("Gemini Carbon High") { onPick("gemini-4-carbon-high") }
+            Button("Gemini Carbon Medium") { onPick("gemini-4-carbon-medium") }
+            Button("Gemini Helium Medium") { onPick("gemini-helium-medium") }
+            Button("Claude Opus 5.5 High") { onPick("claude-opus-5-5-high") }
+            Button("Claude Sonnet 5.5 Medium") { onPick("claude-sonnet-5-5-medium") }
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "sparkle")
