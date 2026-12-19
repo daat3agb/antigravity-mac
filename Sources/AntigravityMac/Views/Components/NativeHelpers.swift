@@ -21,9 +21,13 @@ struct VisualEffectView: NSViewRepresentable {
     }
 }
 
-/// Native NSTextView composer with Return-to-send, Shift+Return newline, and clipboard image paste.
+/// Native NSTextView composer with Return-to-send, Shift+Return newline, clipboard image paste,
+/// and exact auto-sizing height (compact 1-line default that grows only when text wraps or has newlines).
 struct ComposerTextView: NSViewRepresentable {
     @Binding var text: String
+    @Binding var dynamicHeight: CGFloat
+    var minHeight: CGFloat = 30
+    var maxHeight: CGFloat = 140
     var placeholder: String = "输入消息、/ 斜杠命令或 @ 引用文件..."
     var sendWithReturn: Bool = true
     var onSubmit: () -> Void
@@ -53,13 +57,16 @@ struct ComposerTextView: NSViewRepresentable {
         textView.font = NSFont.systemFont(ofSize: 13.5)
         textView.textColor = NSColor.labelColor
         textView.drawsBackground = false
-        textView.textContainerInset = NSSize(width: 4, height: 6)
+        textView.textContainerInset = NSSize(width: 4, height: 5)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
         textView.textContainer?.widthTracksTextView = true
 
         scrollView.documentView = textView
+        DispatchQueue.main.async {
+            context.coordinator.recalculateHeight(for: textView)
+        }
         return scrollView
     }
 
@@ -69,6 +76,9 @@ struct ComposerTextView: NSViewRepresentable {
         textView.sendWithReturn = sendWithReturn
         if textView.string != text {
             textView.string = text
+            DispatchQueue.main.async {
+                context.coordinator.recalculateHeight(for: textView)
+            }
         }
     }
 
@@ -80,6 +90,21 @@ struct ComposerTextView: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let tv = notification.object as? NSTextView else { return }
             parent.text = tv.string
+            recalculateHeight(for: tv)
+        }
+        func recalculateHeight(for textView: NSTextView) {
+            guard let layoutManager = textView.layoutManager,
+                  let textContainer = textView.textContainer else { return }
+            layoutManager.ensureLayout(for: textContainer)
+            let used = layoutManager.usedRect(for: textContainer).height
+            let inset = textView.textContainerInset.height * 2
+            let measured = ceil(used + inset)
+            let clamped = min(max(measured, parent.minHeight), parent.maxHeight)
+            if abs(parent.dynamicHeight - clamped) > 0.5 {
+                DispatchQueue.main.async {
+                    self.parent.dynamicHeight = clamped
+                }
+            }
         }
     }
 }

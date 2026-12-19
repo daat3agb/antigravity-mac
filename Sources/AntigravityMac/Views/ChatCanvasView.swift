@@ -33,6 +33,7 @@ struct ChatCanvasView: View {
     @Environment(\.agyPalette) var palette
     @StateObject private var voiceService = VoiceTranscriptionService()
     @State private var draftText: String = ""
+    @State private var composerTextHeight: CGFloat = 30
     @State private var voiceBaseDraft: String = ""
     @State private var draftAttachments: [AttachmentItem] = []
     @State private var mentionFiles: [String] = []
@@ -462,12 +463,12 @@ struct ChatCanvasView: View {
             composerInnerWhiteCard(conv: conv)
         }
         .background(palette.surface)
-        .cornerRadius(17)
+        .cornerRadius(15)
         .overlay(
-            RoundedRectangle(cornerRadius: 17)
+            RoundedRectangle(cornerRadius: 15)
                 .stroke(palette.hairline, lineWidth: 1)
         )
-        .frame(maxWidth: 660)
+        .frame(maxWidth: 640)
     }
 
     private func composerTopContextBar(conv: ConversationThread) -> some View {
@@ -563,8 +564,8 @@ struct ChatCanvasView: View {
             Spacer()
         }
         .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
     }
 
     private func composerPopoverRow(icon: String, title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -593,7 +594,7 @@ struct ChatCanvasView: View {
     }
 
     private func composerInnerWhiteCard(conv: ConversationThread) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             if !draftAttachments.isEmpty {
                 composerAttachmentStrip
             }
@@ -603,12 +604,15 @@ struct ChatCanvasView: View {
                     Text(voiceService.isRecording ? "Listening..." : "Ask anything, @ to mention, / for actions")
                         .font(.system(size: 13.5))
                         .foregroundColor(voiceService.isRecording ? palette.red : palette.textMuted)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 5)
                         .allowsHitTesting(false)
                 }
                 ComposerTextView(
                     text: $draftText,
+                    dynamicHeight: $composerTextHeight,
+                    minHeight: 30,
+                    maxHeight: 140,
                     sendWithReturn: appState.preferences.sendWithReturn,
                     onSubmit: { submitDraft() },
                     onPasteImage: { url in
@@ -616,23 +620,24 @@ struct ChatCanvasView: View {
                         appState.showToast("已粘贴剪贴板图片")
                     }
                 )
-                .frame(minHeight: 38, maxHeight: 130)
+                .frame(height: composerTextHeight)
             }
             .onChange(of: draftText) { newVal in
+                if newVal.isEmpty { composerTextHeight = 30 }
                 updateAutocompletePopovers(for: newVal)
             }
 
             composerInnerBottomRow(conv: conv)
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.vertical, 5)
         .background(palette.surfaceElevated)
-        .cornerRadius(14)
+        .cornerRadius(12)
         .overlay(
-            RoundedRectangle(cornerRadius: 14)
+            RoundedRectangle(cornerRadius: 12)
                 .stroke(voiceService.isRecording ? palette.red.opacity(0.6) : palette.hairline, lineWidth: 1)
         )
-        .padding(4)
+        .padding(3)
     }
 
     private var composerAttachmentStrip: some View {
@@ -674,8 +679,8 @@ struct ChatCanvasView: View {
             composerPlainMicButton
             composerCircularActionButton
         }
-        .padding(.horizontal, 6)
-        .padding(.bottom, 4)
+        .padding(.horizontal, 5)
+        .padding(.bottom, 2)
     }
 
     private var composerPlainMicButton: some View {
