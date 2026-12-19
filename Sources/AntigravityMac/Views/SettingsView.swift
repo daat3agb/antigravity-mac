@@ -562,7 +562,7 @@ struct SettingsGeneralPane: View {
             // Version
             SettingsSectionGroup(title: "Version") {
                 SettingsRowBlock(title: "App version", subtitle: appState.isUsingBundledCLI ? "All-in-One macOS 12 Bundle (agy CLI embedded)" : appState.resolvedAgyBinary) {
-                    Text("2.4.3")
+                    Text("2.4.4")
                         .font(.system(size: 12.5, design: .monospaced))
                         .foregroundColor(palette.textSecondary)
                 }

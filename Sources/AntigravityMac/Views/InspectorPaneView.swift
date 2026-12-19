@@ -660,7 +660,7 @@ struct InspectorPaneView: View {
                     .textFieldStyle(.plain)
                     .font(.system(size: 12, design: .monospaced))
                     if appState.isTerminalRunning {
-                        ProgressView().scaleEffect(0.55).frame(width: 14, height: 14)
+                        AgySpinner(size: 13)
                     }
                 }
                 .padding(.horizontal, 10)

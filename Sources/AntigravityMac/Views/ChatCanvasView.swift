@@ -191,7 +191,7 @@ struct ChatCanvasView: View {
                     .padding(.top, 24)
 
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 20) {
                             if !conv.planEntries.isEmpty {
                                 PlanChecklistCard(entries: conv.planEntries)
                             }
@@ -1123,7 +1123,7 @@ struct DocumentStreamRow: View {
                         MarkdownContentView(markdown: message.text, fontSize: fontSize)
                     } else if message.isStreaming && !hasSteps {
                         HStack(spacing: 7) {
-                            ProgressView().scaleEffect(0.55).frame(width: 14, height: 14)
+                            AgySpinner(size: 13)
                             Text("Thinking...")
                                 .font(.system(size: 12.5))
                                 .foregroundColor(palette.textMuted)
@@ -1209,7 +1209,7 @@ struct DocumentStreamRow: View {
                     // Official Assistant Feedback & Action Footer (Copy, Fork, Thumbs Up, Thumbs Down, Relative Age)
                     HStack(spacing: 11) {
                         if message.isStreaming {
-                            ProgressView().scaleEffect(0.5).frame(width: 12, height: 12)
+                            AgySpinner(size: 12)
                         } else {
                             Button(action: {
                                 NSPasteboard.general.clearContents()

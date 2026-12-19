@@ -93,12 +93,15 @@ struct ComposerTextView: NSViewRepresentable {
             recalculateHeight(for: tv)
         }
         func recalculateHeight(for textView: NSTextView) {
-            guard let layoutManager = textView.layoutManager,
+            guard textView.bounds.width > 20,
+                  let layoutManager = textView.layoutManager,
                   let textContainer = textView.textContainer else { return }
             layoutManager.ensureLayout(for: textContainer)
             let used = layoutManager.usedRect(for: textContainer).height
+            guard used.isFinite && !used.isNaN && used >= 0 else { return }
             let inset = textView.textContainerInset.height * 2
             let measured = ceil(used + inset)
+            guard measured.isFinite && !measured.isNaN else { return }
             let clamped = min(max(measured, parent.minHeight), parent.maxHeight)
             if abs(parent.dynamicHeight - clamped) > 0.5 {
                 DispatchQueue.main.async {

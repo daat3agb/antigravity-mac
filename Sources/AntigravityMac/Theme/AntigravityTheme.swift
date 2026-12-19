@@ -135,3 +135,24 @@ extension View {
         modifier(AgyHoverRow(isSelected: isSelected, cornerRadius: cornerRadius))
     }
 }
+
+/// Pure SwiftUI vector spinner (avoids macOS 12 AppKit NSProgressIndicator intrinsicLayoutTraits crash inside LazyVStack/ScrollView).
+struct AgySpinner: View {
+    @Environment(\.agyPalette) var palette
+    var size: CGFloat = 13
+    var lineWidth: CGFloat = 1.8
+    @State private var spinning = false
+
+    var body: some View {
+        Circle()
+            .trim(from: 0, to: 0.72)
+            .stroke(palette.textMuted, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+            .frame(width: size, height: size)
+            .rotationEffect(.degrees(spinning ? 360 : 0))
+            .onAppear {
+                withAnimation(.linear(duration: 0.85).repeatForever(autoreverses: false)) {
+                    spinning = true
+                }
+            }
+    }
+}
