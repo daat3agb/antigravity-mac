@@ -3,7 +3,7 @@ import AppKit
 
 /// Pixel-faithful Official Antigravity Left Sidebar:
 /// + New Conversation white pill, Automations, Plugins, Powertools,
-/// clean Pinned / Running / Idle thread list with right-aligned compact age ("20h", "2h", "5d"),
+/// clean Pinned / Running / Idle ▾ (+ Create New Project popover) thread list with right-aligned age,
 /// Show Less / Show More, and clean Settings pinned at bottom.
 struct SidebarView: View {
     @EnvironmentObject var appState: AppState
@@ -11,6 +11,10 @@ struct SidebarView: View {
     @State private var renamingConversationId: UUID?
     @State private var renameDraft: String = ""
     @State private var showAllIdle: Bool = false
+    @State private var idleSectionExpanded: Bool = true
+    @State private var showNewProjectPopover: Bool = false
+    @State private var showSSHHostSheet: Bool = false
+    @State private var sshHostDraft: String = ""
     @State private var sortByRecent: Bool = true
 
     private var filteredConversations: [ConversationThread] {
@@ -49,7 +53,6 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 0) {
             // Top 4 Official Entries
             VStack(spacing: 4) {
-                // "+ New Conversation" Crisp White Pill Button
                 Button(action: { appState.createNewConversation() }) {
                     HStack(spacing: 8) {
                         Image(systemName: "plus")
@@ -75,10 +78,10 @@ struct SidebarView: View {
                 sidebarTopNavRow(section: .powertools)
             }
             .padding(.horizontal, 10)
-            .padding(.top, 10)
+            .padding(.top, 8)
             .padding(.bottom, 12)
 
-            // Clean Thread List (Pinned -> Running -> Idle -> CLI History)
+            // Clean Thread List (Pinned -> Running -> Idle ▾)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     if !pinnedThreads.isEmpty {
@@ -97,8 +100,8 @@ struct SidebarView: View {
                         Spacer().frame(height: 12)
                     }
 
-                    if !idleThreads.isEmpty {
-                        groupHeader("Idle", showSortButton: pinnedThreads.isEmpty)
+                    idleGroupHeader
+                    if idleSectionExpanded {
                         let visibleIdle = showAllIdle ? idleThreads : Array(idleThreads.prefix(10))
                         ForEach(visibleIdle) { conv in
                             officialThreadRow(conv)
@@ -116,7 +119,6 @@ struct SidebarView: View {
                         }
                     }
 
-                    // Imported CLI History items seamlessly shown if available
                     if !appState.cliConversations.isEmpty {
                         Spacer().frame(height: 10)
                         groupHeader("CLI History", showSortButton: false)
@@ -144,7 +146,7 @@ struct SidebarView: View {
                 .padding(.bottom, 12)
             }
 
-            // Bottom Pinned Settings Entry (EXACTLY like official screenshot!)
+            // Bottom Pinned Settings Entry
             Button(action: { appState.navigateTo(.settings) }) {
                 HStack(spacing: 8) {
                     Image(systemName: "gearshape")
@@ -187,6 +189,122 @@ struct SidebarView: View {
             }
             .padding(18)
         }
+        .sheet(isPresented: $showSSHHostSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Connect to SSH Host").font(.headline)
+                Text("通过终端连接远程主机，配合 agy 远程会话使用。")
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+                TextField("user@hostname", text: $sshHostDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 300)
+                HStack {
+                    Spacer()
+                    Button("取消") { showSSHHostSheet = false }
+                    Button("打开终端连接") {
+                        let host = sshHostDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !host.isEmpty {
+                            let script = "tell application \"Terminal\" to do script \"ssh \(host)\""
+                            if let s = NSAppleScript(source: script) {
+                                var err: NSDictionary?
+                                s.executeAndReturnError(&err)
+                            }
+                        }
+                        showSSHHostSheet = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(sshHostDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(18)
+        }
+    }
+
+    private var idleGroupHeader: some View {
+        HStack(spacing: 4) {
+            Button(action: {
+                withAnimation(.easeInOut(duration: 0.14)) {
+                    idleSectionExpanded.toggle()
+                }
+            }) {
+                HStack(spacing: 4) {
+                    Text("Idle")
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundColor(palette.textMuted)
+                    Image(systemName: idleSectionExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 8.5))
+                        .foregroundColor(palette.textMuted)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            // Official "Create New Project" folder+ popover button (matching Screenshot 3)
+            Button(action: { showNewProjectPopover.toggle() }) {
+                Image(systemName: "folder.badge.plus")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(palette.textSecondary)
+                    .padding(3)
+                    .background(showNewProjectPopover ? palette.surfaceHover : Color.clear)
+                    .cornerRadius(5)
+            }
+            .buttonStyle(.plain)
+            .help("Create New Project")
+            .popover(isPresented: $showNewProjectPopover, arrowEdge: .trailing) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Button(action: {
+                        showNewProjectPopover = false
+                        if let url = NativeFilePicker.chooseDirectory(title: "Create / Open Project Folder") {
+                            appState.addProject(url: url)
+                            appState.updateActiveConversationSettings(workingDirectory: url.path)
+                            appState.showToast("已切换到项目 \(url.lastPathComponent)")
+                        }
+                    }) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "folder.badge.plus")
+                                .font(.system(size: 12))
+                                .foregroundColor(palette.textSecondary)
+                                .frame(width: 16)
+                            Text("New Project")
+                                .font(.system(size: 12.5))
+                                .foregroundColor(palette.textPrimary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .agyHoverRow(isSelected: false, cornerRadius: 7)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(action: {
+                        showNewProjectPopover = false
+                        showSSHHostSheet = true
+                    }) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "terminal")
+                                .font(.system(size: 12))
+                                .foregroundColor(palette.textSecondary)
+                                .frame(width: 16)
+                            Text("SSH Host...")
+                                .font(.system(size: 12.5))
+                                .foregroundColor(palette.textPrimary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .agyHoverRow(isSelected: false, cornerRadius: 7)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(6)
+                .frame(width: 168)
+                .background(palette.surfaceElevated)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 4)
+        .padding(.bottom, 5)
     }
 
     private func sidebarTopNavRow(section: SidebarSection) -> some View {
@@ -246,7 +364,6 @@ struct SidebarView: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
 
-                // Right-aligned live status dot OR compact relative timestamp ("20h", "2h", "5d")
                 if runState == .waitingPermission {
                     Circle()
                         .fill(palette.amber)

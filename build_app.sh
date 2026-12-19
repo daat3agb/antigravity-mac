@@ -37,6 +37,7 @@ SWIFT_FILES=(
     "$PROJECT_DIR/Sources/AntigravityMac/State/AppState.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/Components/MarkdownContentView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/Components/NativeHelpers.swift"
+    "$PROJECT_DIR/Sources/AntigravityMac/Views/Components/OfficialPopovers.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/SidebarView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/ChatCanvasView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/FilesExplorerView.swift"
@@ -259,9 +260,9 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.2.0</string>
+    <string>2.3.0</string>
     <key>CFBundleVersion</key>
-    <string>4</string>
+    <string>5</string>
     <key>LSMinimumSystemVersion</key>
     <string>12.0</string>
     <key>NSMicrophoneUsageDescription</key>

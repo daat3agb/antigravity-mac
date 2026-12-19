@@ -53,6 +53,18 @@ struct AntigravityMacApp: App {
                 }
                 .keyboardShortcut("\\", modifiers: .command)
                 Divider()
+                ForEach(1..<10) { num in
+                    Button("切换至第 \(num) 个对话") {
+                        let visible = appState.conversations.filter { !$0.archived }
+                        let ordered = visible.filter { $0.pinned } + visible.filter { !$0.pinned }
+                        if num - 1 < ordered.count {
+                            appState.selectedConversationId = ordered[num - 1].id
+                            appState.navigateTo(.conversations)
+                        }
+                    }
+                    .keyboardShortcut(KeyEquivalent(Character("\(num)")), modifiers: .command)
+                }
+                Divider()
                 Button("切换至软件工程布局 (Software Engineering)") {
                     appState.setLayoutMode(.softwareEngineering)
                 }

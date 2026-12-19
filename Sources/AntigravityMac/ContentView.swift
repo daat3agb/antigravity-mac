@@ -47,7 +47,6 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 // Official Antigravity Unified 36px Top Strip (Traffic Lights | Sidebar/Back/Fwd/Search ... More/Open IDE/Right Panel)
                 officialTopChromeBar
-                Rectangle().fill(palette.hairline).frame(height: 1)
 
                 // Optional Quick Search Strip when magnifying glass is clicked
                 if appState.showQuickSearch {
@@ -79,7 +78,7 @@ struct ContentView: View {
                     Rectangle().fill(palette.hairline).frame(height: 1)
                 }
 
-                // Main Split Body
+                // Main Split Body (Continuous sidebarBg shell with rounded white main canvas!)
                 HSplitView {
                     if appState.showSidebar {
                         SidebarView()
@@ -88,14 +87,29 @@ struct ContentView: View {
 
                     mainContent
                         .frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
+                        .background(palette.canvasBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 11))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11)
+                                .stroke(palette.hairline, lineWidth: 1)
+                        )
+                        .padding(.trailing, appState.showInspector && appState.selectedSection == .conversations ? 4 : 6)
+                        .padding(.bottom, 6)
 
                     if appState.selectedSection == .conversations && appState.showInspector {
                         InspectorPaneView()
                             .frame(minWidth: 300, idealWidth: 360, maxWidth: 520)
+                            .clipShape(RoundedRectangle(cornerRadius: 11))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 11)
+                                    .stroke(palette.hairline, lineWidth: 1)
+                            )
+                            .padding(.trailing, 6)
+                            .padding(.bottom, 6)
                     }
                 }
             }
-            .background(palette.canvasBg)
+            .background(palette.sidebarBg)
             .ignoresSafeArea(.container, edges: .top)
             .frame(minWidth: 960, minHeight: 620)
 
@@ -171,36 +185,38 @@ struct ContentView: View {
 
             Spacer()
 
-            // Right toolbar controls: ⋮ More, Open IDE, Right Panel Toggle
+            // Right toolbar controls: match official screenshot (only Open IDE on Plugins/Settings; full controls on Conversations)
             HStack(spacing: 6) {
-                Menu {
-                    Button(action: { appState.createWorktreeConversation() }) {
-                        Label("New Git Worktree Thread", systemImage: "arrow.triangle.branch")
+                if appState.selectedSection == .conversations {
+                    Menu {
+                        Button(action: { appState.createWorktreeConversation() }) {
+                            Label("New Git Worktree Thread", systemImage: "arrow.triangle.branch")
+                        }
+                        Button(action: {
+                            let next: InterfaceLayoutMode = appState.preferences.layoutMode == .softwareEngineering ? .knowledgeWork : .softwareEngineering
+                            appState.setLayoutMode(next)
+                        }) {
+                            Label("Switch Layout: \(appState.preferences.layoutMode == .softwareEngineering ? "Knowledge Work" : "Software Engineering")", systemImage: "rectangle.3.group")
+                        }
+                        Divider()
+                        Button(action: { appState.installBundledCLIToShellPath() }) {
+                            Label("Install 'agy' CLI to Terminal", systemImage: "terminal")
+                        }
+                        Button(action: { appState.openInteractiveLoginInTerminal() }) {
+                            Label("Sign in with Google (agy login)", systemImage: "person.badge.key")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .rotationEffect(.degrees(90))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(palette.textSecondary)
+                            .frame(width: 26, height: 24)
+                            .contentShape(Rectangle())
                     }
-                    Button(action: {
-                        let next: InterfaceLayoutMode = appState.preferences.layoutMode == .softwareEngineering ? .knowledgeWork : .softwareEngineering
-                        appState.setLayoutMode(next)
-                    }) {
-                        Label("Switch Layout: \(appState.preferences.layoutMode == .softwareEngineering ? "Knowledge Work" : "Software Engineering")", systemImage: "rectangle.3.group")
-                    }
-                    Divider()
-                    Button(action: { appState.installBundledCLIToShellPath() }) {
-                        Label("Install 'agy' CLI to Terminal", systemImage: "terminal")
-                    }
-                    Button(action: { appState.openInteractiveLoginInTerminal() }) {
-                        Label("Sign in with Google (agy login)", systemImage: "person.badge.key")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .rotationEffect(.degrees(90))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(palette.textSecondary)
-                        .frame(width: 26, height: 24)
-                        .contentShape(Rectangle())
+                    .menuStyle(.borderlessButton)
+                    .frame(width: 26)
+                    .help("More Actions")
                 }
-                .menuStyle(.borderlessButton)
-                .frame(width: 26)
-                .help("More Actions")
 
                 Button(action: { appState.openCurrentWorkspaceInIDE() }) {
                     Text("Open IDE")
@@ -213,9 +229,11 @@ struct ContentView: View {
                 .buttonStyle(.plain)
                 .help("Open current workspace in Antigravity IDE / Editor")
 
-                topIconButton("sidebar.right", active: appState.showInspector, help: "Toggle Auxiliary Panel (⌘\\)") {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        appState.showInspector.toggle()
+                if appState.selectedSection == .conversations {
+                    topIconButton("sidebar.right", active: appState.showInspector, help: "Toggle Auxiliary Panel (⌘\\)") {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            appState.showInspector.toggle()
+                        }
                     }
                 }
             }

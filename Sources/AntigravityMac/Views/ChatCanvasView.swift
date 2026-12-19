@@ -38,6 +38,9 @@ struct ChatCanvasView: View {
     @State private var mentionFiles: [String] = []
     @State private var showSlashPopover: Bool = false
     @State private var showMentionPopover: Bool = false
+    @State private var showModelPopover: Bool = false
+    @State private var showPermissionsPopover: Bool = false
+    @State private var hoveredModelId: String = ""
     @State private var isDropTargeted: Bool = false
 
     private var isEngineeringLayout: Bool {
@@ -470,13 +473,126 @@ struct ChatCanvasView: View {
     private func composerInnerBottomRow(conv: ConversationThread) -> some View {
         HStack(spacing: 10) {
             composerPlusMenu
-            composerModelMenu(conv: conv)
+            composerModelPopoverTrigger(conv: conv)
             Spacer()
-            composerModeMenu(conv: conv)
+            composerPermissionsPopoverTrigger(conv: conv)
+            composerPlainMicButton
             composerCircularActionButton
         }
         .padding(.horizontal, 6)
         .padding(.bottom, 4)
+    }
+
+    private var composerPlainMicButton: some View {
+        Button(action: {
+            if !voiceService.isRecording { voiceBaseDraft = draftText }
+            voiceService.toggleRecording { transcript in
+                draftText = voiceBaseDraft.isEmpty ? transcript : (voiceBaseDraft + " " + transcript)
+            }
+        }) {
+            Image(systemName: voiceService.isRecording ? "mic.fill" : "mic")
+                .font(.system(size: 12.5, weight: .regular))
+                .foregroundColor(voiceService.isRecording ? palette.red : palette.textSecondary)
+                .frame(width: 24, height: 24)
+        }
+        .buttonStyle(.plain)
+        .help(voiceService.isRecording ? "Stop Dictation" : "Voice Dictation")
+    }
+
+    // Official Cascading Model + Thinking Effort Popover (Matches Screenshot 4!)
+    private func composerModelPopoverTrigger(conv: ConversationThread) -> some View {
+        Button(action: {
+            hoveredModelId = conv.model
+            showModelPopover.toggle()
+        }) {
+            HStack(spacing: 5) {
+                Image(systemName: "sparkle")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(palette.accent)
+                Text(currentModelShortName(conv.model))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(palette.textPrimary)
+                Text(conv.effort.displayName)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundColor(palette.textMuted)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .medium))
+                    .foregroundColor(palette.textMuted)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .agyHoverRow(isSelected: showModelPopover, cornerRadius: 6)
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $showModelPopover, arrowEdge: .top) {
+            OfficialModelSelectorPopover(
+                currentModel: conv.model,
+                currentEffort: conv.effort,
+                cliModels: appState.availableModels,
+                onSelect: { modelId, effort in
+                    appState.updateActiveConversationSettings(model: modelId, effort: effort)
+                },
+                onViewUsage: {
+                    showModelPopover = false
+                    appState.navigateTo(.powertools)
+                    Task { await appState.refreshUsageAndServer() }
+                },
+                onDismiss: {
+                    showModelPopover = false
+                }
+            )
+            .environment(\.agyPalette, palette)
+        }
+    }
+
+    // Official Permissions Popover: Request Review / Turbo / Plan (Matches Screenshot 5!)
+    private func composerPermissionsPopoverTrigger(conv: ConversationThread) -> some View {
+        let isTurbo = appState.preferences.dangerouslySkipPermissions || (conv.mode == .auto && !conv.sandboxEnabled)
+        let labelText = isTurbo ? "Turbo" : (conv.mode == .plan ? "Plan" : "Request Review")
+        let iconName = isTurbo ? "exclamationmark.shield" : (conv.mode == .plan ? "map" : "lock")
+
+        return Button(action: { showPermissionsPopover.toggle() }) {
+            HStack(spacing: 4) {
+                Image(systemName: iconName)
+                    .font(.system(size: 11))
+                    .foregroundColor(palette.textSecondary)
+                Text(labelText)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundColor(palette.textPrimary)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .medium))
+                    .foregroundColor(palette.textMuted)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .agyHoverRow(isSelected: showPermissionsPopover, cornerRadius: 6)
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $showPermissionsPopover, arrowEdge: .top) {
+            OfficialPermissionsPopover(
+                isTurbo: isTurbo,
+                isPlan: conv.mode == .plan,
+                onSelectRequestReview: {
+                    appState.preferences.dangerouslySkipPermissions = false
+                    appState.updateActiveConversationSettings(mode: .acceptEdits, sandbox: true)
+                    appState.savePersistedState()
+                    showPermissionsPopover = false
+                },
+                onSelectTurbo: {
+                    appState.preferences.dangerouslySkipPermissions = true
+                    appState.updateActiveConversationSettings(mode: .auto, sandbox: false)
+                    appState.savePersistedState()
+                    showPermissionsPopover = false
+                },
+                onSelectPlan: {
+                    appState.preferences.dangerouslySkipPermissions = false
+                    appState.updateActiveConversationSettings(mode: .plan, sandbox: true)
+                    appState.savePersistedState()
+                    showPermissionsPopover = false
+                }
+            )
+            .environment(\.agyPalette, palette)
+        }
     }
 
     private var composerPlusMenu: some View {
@@ -811,9 +927,8 @@ struct DocumentStreamRow: View {
 
                     if showCodeReviewAnchor && !message.editedFiles.isEmpty {
                         HStack(spacing: 8) {
-                            Image(systemName: "doc.badge.gearshape").foregroundColor(palette.textSecondary).font(.system(size: 12))
                             Text("\(message.editedFiles.count) files changed")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.system(size: 12.5, weight: .regular))
                                 .foregroundColor(palette.textPrimary)
                             Text(message.editedFiles.prefix(2).map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: ", "))
                                 .font(.system(size: 11, design: .monospaced))
@@ -821,24 +936,24 @@ struct DocumentStreamRow: View {
                                 .lineLimit(1)
                             Spacer()
                             Button(action: { onReviewChanges?() }) {
-                                HStack(spacing: 4) {
-                                    Text("Review")
-                                    Image(systemName: "arrow.right").font(.system(size: 9.5))
+                                HStack(spacing: 5) {
+                                    Image(systemName: "doc.badge.plus").font(.system(size: 11))
+                                    Text("Review").font(.system(size: 12, weight: .medium))
                                 }
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundColor(palette.ctaFg)
+                                .foregroundColor(palette.textPrimary)
                                 .padding(.horizontal, 10)
-                                .padding(.vertical, 4.5)
-                                .background(palette.ctaBg)
+                                .padding(.vertical, 5)
+                                .background(palette.surface)
                                 .cornerRadius(7)
+                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(palette.hairline, lineWidth: 1))
                             }
                             .buttonStyle(.plain)
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(palette.surface)
-                        .cornerRadius(10)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.hairline, lineWidth: 1))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(palette.surfaceElevated)
+                        .cornerRadius(12)
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.hairline, lineWidth: 1))
                     }
 
                     if let err = message.errorMessage, !err.isEmpty {

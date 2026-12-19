@@ -6,7 +6,7 @@
 
 前往 **[GitHub Releases](https://github.com/daat3agb/antigravity-mac/releases/latest)** 下载最新一体化安装包：
 
-- **`Antigravity-2.2.0-macOS12-x86_64.dmg`**（1:1 复刻官方 Antigravity 桌面端实机界面 + 内置完整 `agy` CLI + 白色官方图标，支持 macOS 12.0+）
+- **`Antigravity-2.3.0-macOS12-x86_64.dmg`**（深度复刻官方 Antigravity 桌面端实机 UI：圆角白底主画布、Plugins 插件市场、级联 Model/Thinking Effort 弹窗、Permissions 弹窗 + 内置完整 `agy` CLI + 白色官方图标，支持 macOS 12.0+）
 
 安装步骤：
 1. 双击打开 `.dmg` 镜像，将左侧 **Antigravity.app** 拖入右侧 **Applications** 文件夹。
