@@ -52,6 +52,7 @@ struct ChatCanvasView: View {
     }
 
     private var greetingName: String {
+        if appState.preferences.hideNameAndEmail == true { return "" }
         let full = NSFullUserName().trimmingCharacters(in: .whitespacesAndNewlines)
         if !full.isEmpty {
             return full.components(separatedBy: .whitespaces).first ?? full
@@ -91,40 +92,7 @@ struct ChatCanvasView: View {
                 if conv.messages.isEmpty {
                     officialZenWelcomeCanvas
                 } else {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 20) {
-                                if !conv.planEntries.isEmpty {
-                                    PlanChecklistCard(entries: conv.planEntries)
-                                }
-
-                                ForEach(conv.messages) { msg in
-                                    DocumentStreamRow(
-                                        message: msg,
-                                        fontSize: appState.preferences.fontSize,
-                                        showCodeReviewAnchor: isEngineeringLayout,
-                                        onReviewChanges: {
-                                            appState.openReviewForCurrentConversation(mode: .agentEdits)
-                                        }
-                                    )
-                                    .id(msg.id)
-                                }
-                                Color.clear.frame(height: 16).id("BOTTOM_ANCHOR")
-                            }
-                            .frame(maxWidth: streamMaxWidth, alignment: .leading)
-                            .padding(.horizontal, 28)
-                            .padding(.vertical, 24)
-                            .frame(maxWidth: .infinity)
-                        }
-                        .onChange(of: conv.messages.count) { _ in
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
-                            }
-                        }
-                        .onChange(of: conv.messages.last?.text.count ?? 0) { _ in
-                            proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
-                        }
-                    }
+                    activeConversationStream(conv: conv)
                 }
             }
 
@@ -191,7 +159,7 @@ struct ChatCanvasView: View {
                 )
                 .frame(width: 72, height: 72)
 
-            Text("Good to see you, \(greetingName). What's next?")
+            Text(greetingName.isEmpty ? "Good to see you. What's next?" : "Good to see you, \(greetingName). What's next?")
                 .font(.system(size: 23, weight: .regular))
                 .foregroundColor(palette.textPrimary)
                 .tracking(-0.3)
@@ -200,6 +168,177 @@ struct ChatCanvasView: View {
             Spacer().frame(height: 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Active Conversation Stream + Left Turn Minimap Dots + Floating Overview Card (Screenshot 28)
+
+    private func activeConversationStream(conv: ConversationThread) -> some View {
+        ScrollViewReader { proxy in
+            ZStack(alignment: .topTrailing) {
+                HStack(spacing: 0) {
+                    // Subtle Vertical Turn Minimap Dots along the left margin
+                    turnMinimapDots(messages: conv.messages) { targetId in
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            proxy.scrollTo(targetId, anchor: .top)
+                        }
+                    }
+                    .padding(.leading, 8)
+                    .padding(.top, 24)
+
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 20) {
+                            if !conv.planEntries.isEmpty {
+                                PlanChecklistCard(entries: conv.planEntries)
+                            }
+
+                            ForEach(conv.messages) { msg in
+                                DocumentStreamRow(
+                                    message: msg,
+                                    fontSize: appState.preferences.fontSize,
+                                    showCodeReviewAnchor: isEngineeringLayout,
+                                    verboseSteps: (appState.preferences.conversationStepsMode ?? "default") == "verbose",
+                                    onReviewChanges: {
+                                        appState.openReviewForCurrentConversation(mode: .agentEdits)
+                                    },
+                                    onFork: {
+                                        appState.forkConversationInWorktree(conv.id)
+                                    },
+                                    onFeedback: { value in
+                                        let next = (msg.feedback == value) ? nil : value
+                                        appState.setMessageFeedback(messageId: msg.id, feedback: next)
+                                    }
+                                )
+                                .id(msg.id)
+                            }
+                            Color.clear.frame(height: 16).id("BOTTOM_ANCHOR")
+                        }
+                        .frame(maxWidth: streamMaxWidth, alignment: .leading)
+                        .padding(.leading, 18)
+                        .padding(.trailing, appState.showInspector ? 28 : 224)
+                        .padding(.vertical, 24)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .onChange(of: conv.messages.count) { _ in
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
+                        }
+                    }
+                    .onChange(of: conv.messages.last?.text.count ?? 0) { _ in
+                        proxy.scrollTo("BOTTOM_ANCHOR", anchor: .bottom)
+                    }
+                }
+
+                // Official Floating Compact Overview Launcher Card (shown when right Side Panel is closed)
+                if !appState.showInspector {
+                    floatingOverviewLauncherCard
+                        .padding(.top, 14)
+                        .padding(.trailing, 14)
+                }
+            }
+        }
+    }
+
+    private func turnMinimapDots(messages: [ChatMessage], onSelect: @escaping (UUID) -> Void) -> some View {
+        let turns = messages.filter { $0.role == .user || $0.role == .assistant }
+        let visible = Array(turns.suffix(24))
+        return VStack(spacing: 5) {
+            Spacer()
+            ForEach(Array(visible.enumerated()), id: \.element.id) { idx, msg in
+                let isLatest = idx == visible.count - 1
+                Button(action: { onSelect(msg.id) }) {
+                    Circle()
+                        .fill(isLatest ? palette.textSecondary : palette.textMuted.opacity(0.32))
+                        .frame(width: isLatest ? 5.5 : 4.5, height: isLatest ? 5.5 : 4.5)
+                        .padding(2)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(msg.role == .user ? "Jump to prompt" : "Jump to response")
+            }
+            Spacer()
+        }
+        .frame(width: 14)
+    }
+
+    private var floatingOverviewLauncherCard: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text("Overview")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(palette.textMuted)
+                Spacer()
+                Button(action: {
+                    appState.selectedInspectorTab = .overview
+                    withAnimation(.easeInOut(duration: 0.16)) { appState.showInspector = true }
+                }) {
+                    Image(systemName: "ellipsis")
+                        .rotationEffect(.degrees(90))
+                        .font(.system(size: 10.5))
+                        .foregroundColor(palette.textMuted)
+                        .frame(width: 18, height: 18)
+                }
+                .buttonStyle(.plain)
+                .help("Open Overview Panel")
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+
+            if isEngineeringLayout {
+                overviewLauncherRow(icon: "doc.text.magnifyingglass", title: "Review") {
+                    appState.selectedInspectorTab = .reviewChanges
+                    withAnimation(.easeInOut(duration: 0.16)) { appState.showInspector = true }
+                }
+            }
+            overviewLauncherRow(icon: "doc", title: "Files") {
+                appState.selectedInspectorTab = .files
+                withAnimation(.easeInOut(duration: 0.16)) { appState.showInspector = true }
+            }
+            if isEngineeringLayout {
+                overviewLauncherRow(icon: "terminal", title: "Terminal") {
+                    appState.selectedInspectorTab = .terminal
+                    withAnimation(.easeInOut(duration: 0.16)) { appState.showInspector = true }
+                }
+            }
+            overviewLauncherRow(icon: "globe", title: "Browser") {
+                appState.selectedInspectorTab = .liveBrowser
+                withAnimation(.easeInOut(duration: 0.16)) { appState.showInspector = true }
+            }
+            overviewLauncherRow(icon: "puzzlepiece.extension", title: "Plugins", showChevron: true) {
+                appState.navigateTo(.plugins)
+            }
+        }
+        .padding(.bottom, 6)
+        .frame(width: 184)
+        .background(palette.surfaceElevated.opacity(0.96))
+        .cornerRadius(12)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.hairline, lineWidth: 1))
+        .shadow(color: Color.black.opacity(palette.isDark ? 0.3 : 0.05), radius: 10, y: 3)
+    }
+
+    private func overviewLauncherRow(icon: String, title: String, showChevron: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(palette.textSecondary)
+                    .frame(width: 15)
+                Text(title)
+                    .font(.system(size: 12.5, weight: .regular))
+                    .foregroundColor(palette.textPrimary)
+                Spacer()
+                if showChevron {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9))
+                        .foregroundColor(palette.textMuted)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .agyHoverRow(isSelected: false, cornerRadius: 7)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 4)
     }
 
     // MARK: - Official 2-Layer Nested Antigravity Composer
@@ -339,7 +478,7 @@ struct ChatCanvasView: View {
                 }
                 Divider()
                 Button("Open Remote Control Settings") {
-                    appState.navigateTo(.powertools)
+                    appState.openSettings(.environments)
                 }
             } label: {
                 composerHeaderItem(icon: "laptopcomputer", text: "This Computer")
@@ -532,10 +671,12 @@ struct ChatCanvasView: View {
                 onSelect: { modelId, effort in
                     appState.updateActiveConversationSettings(model: modelId, effort: effort)
                 },
+                onRefreshModels: {
+                    Task { await appState.initialRefresh() }
+                },
                 onViewUsage: {
                     showModelPopover = false
-                    appState.navigateTo(.powertools)
-                    Task { await appState.refreshUsageAndServer() }
+                    appState.openSettings(.modelsUsage)
                 },
                 onDismiss: {
                     showModelPopover = false
@@ -829,9 +970,24 @@ struct DocumentStreamRow: View {
     let message: ChatMessage
     let fontSize: Double
     var showCodeReviewAnchor: Bool = true
+    var verboseSteps: Bool = false
     var onReviewChanges: (() -> Void)? = nil
-    @State private var expandThinking = false
-    @State private var isHovering = false
+    var onFork: (() -> Void)? = nil
+    var onFeedback: ((Int) -> Void)? = nil
+    @State private var expandSteps = false
+    @State private var copiedRecently = false
+
+    private var hasSteps: Bool {
+        !message.thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !message.toolCalls.isEmpty
+    }
+
+    private var workedLabel: String {
+        let secs = max(1, Int((message.workedSeconds ?? 1).rounded()))
+        if secs >= 60 {
+            return "Worked for \(secs / 60)m \(secs % 60)s"
+        }
+        return "Worked for \(secs)s"
+    }
 
     var body: some View {
         Group {
@@ -864,7 +1020,7 @@ struct DocumentStreamRow: View {
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 10)
                                 .background(palette.userBubbleBg)
-                                .cornerRadius(14)
+                                .cornerRadius(15)
                         }
                     }
                 }
@@ -881,47 +1037,49 @@ struct DocumentStreamRow: View {
 
             case .assistant:
                 VStack(alignment: .leading, spacing: 10) {
-                    if !message.thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Button(action: { expandThinking.toggle() }) {
-                                HStack(spacing: 5) {
-                                    Image(systemName: expandThinking ? "chevron.down" : "chevron.right")
-                                        .font(.system(size: 9.5, weight: .semibold))
-                                    Text("Thought · \(message.thinking.count) chars")
-                                        .font(.system(size: 12, weight: .medium))
-                                }
-                                .foregroundColor(palette.textMuted)
-                            }
-                            .buttonStyle(.plain)
-
-                            if expandThinking {
-                                Text(message.thinking)
-                                    .font(.system(size: max(12, fontSize - 1.5)))
-                                    .foregroundColor(palette.textSecondary)
-                                    .lineSpacing(3.5)
-                                    .textSelection(.enabled)
-                                    .padding(.leading, 12)
-                                    .overlay(Rectangle().fill(palette.hairline).frame(width: 2), alignment: .leading)
-                            }
-                        }
-                    }
-
-                    if !message.toolCalls.isEmpty {
-                        VStack(spacing: 5) {
-                            ForEach(message.toolCalls) { tool in
-                                ToolCallRowCard(tool: tool)
-                            }
-                        }
-                    }
-
                     if !message.text.isEmpty {
                         MarkdownContentView(markdown: message.text, fontSize: fontSize)
-                    } else if message.isStreaming && message.toolCalls.isEmpty && message.thinking.isEmpty {
+                    } else if message.isStreaming && !hasSteps {
                         HStack(spacing: 7) {
                             ProgressView().scaleEffect(0.55).frame(width: 14, height: 14)
                             Text("Thinking...")
                                 .font(.system(size: 12.5))
                                 .foregroundColor(palette.textMuted)
+                        }
+                    }
+
+                    // Official "Worked for Xs >" inline collapsible step disclosure (Screenshot 28)
+                    if hasSteps || message.workedSeconds != nil {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Button(action: { expandSteps.toggle() }) {
+                                HStack(spacing: 5) {
+                                    Text(message.isStreaming ? "Working..." : workedLabel)
+                                        .font(.system(size: 12.5, weight: .regular))
+                                    Image(systemName: (expandSteps || verboseSteps) ? "chevron.down" : "chevron.right")
+                                        .font(.system(size: 9.5, weight: .medium))
+                                }
+                                .foregroundColor(palette.textMuted)
+                            }
+                            .buttonStyle(.plain)
+
+                            if expandSteps || verboseSteps || (message.isStreaming && !message.toolCalls.isEmpty) {
+                                if !message.thinking.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    Text(message.thinking)
+                                        .font(.system(size: max(12, fontSize - 1.5)))
+                                        .foregroundColor(palette.textSecondary)
+                                        .lineSpacing(3.5)
+                                        .textSelection(.enabled)
+                                        .padding(.leading, 12)
+                                        .overlay(Rectangle().fill(palette.hairline).frame(width: 2), alignment: .leading)
+                                }
+                                if !message.toolCalls.isEmpty {
+                                    VStack(spacing: 5) {
+                                        ForEach(message.toolCalls) { tool in
+                                            ToolCallRowCard(tool: tool)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -966,33 +1124,74 @@ struct DocumentStreamRow: View {
                         .cornerRadius(9)
                     }
 
-                    HStack(spacing: 10) {
+                    // Official Assistant Feedback & Action Footer (Copy, Fork, Thumbs Up, Thumbs Down, Relative Age)
+                    HStack(spacing: 11) {
                         if message.isStreaming {
                             ProgressView().scaleEffect(0.5).frame(width: 12, height: 12)
-                        }
-                        if let tokenInfo = message.tokenInfo, !tokenInfo.isEmpty {
-                            Text(tokenInfo).font(.system(size: 10.5)).foregroundColor(palette.textMuted)
-                        }
-                        Spacer()
-                        if !message.text.isEmpty && isHovering {
+                        } else {
                             Button(action: {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(message.text, forType: .string)
+                                copiedRecently = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copiedRecently = false }
                             }) {
-                                HStack(spacing: 3) {
-                                    Image(systemName: "doc.on.doc").font(.system(size: 10.5))
-                                    Text("Copy").font(.system(size: 10.5))
-                                }
-                                .foregroundColor(palette.textMuted)
+                                Image(systemName: copiedRecently ? "checkmark" : "doc.on.doc")
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(copiedRecently ? palette.green : palette.textMuted)
                             }
                             .buttonStyle(.plain)
+                            .help("Copy response")
+
+                            Button(action: { onFork?() }) {
+                                Image(systemName: "arrow.triangle.branch")
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(palette.textMuted)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Fork in new Git Worktree")
+
+                            Button(action: { onFeedback?(1) }) {
+                                Image(systemName: message.feedback == 1 ? "hand.thumbsup.fill" : "hand.thumbsup")
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(message.feedback == 1 ? palette.accent : palette.textMuted)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Good response")
+
+                            Button(action: { onFeedback?(-1) }) {
+                                Image(systemName: message.feedback == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(message.feedback == -1 ? palette.red : palette.textMuted)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Needs improvement")
+
+                            Text(relativeTimeLabel(message.timestamp))
+                                .font(.system(size: 11))
+                                .foregroundColor(palette.textMuted)
                         }
+
+                        if let tokenInfo = message.tokenInfo, !tokenInfo.isEmpty {
+                            Text("· \(tokenInfo)")
+                                .font(.system(size: 10.5))
+                                .foregroundColor(palette.textMuted)
+                        }
+                        Spacer()
                     }
-                    .frame(minHeight: 16)
+                    .padding(.top, 2)
                 }
-                .onHover { hovering in isHovering = hovering }
             }
         }
+    }
+
+    private func relativeTimeLabel(_ date: Date) -> String {
+        let secs = max(0, Int(Date().timeIntervalSince(date)))
+        if secs < 60 { return "Just now" }
+        let mins = secs / 60
+        if mins < 60 { return "\(mins)m ago" }
+        let hours = mins / 60
+        if hours < 24 { return "\(hours)h ago" }
+        return "\(hours / 24)d ago"
     }
 }
 

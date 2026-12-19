@@ -38,23 +38,44 @@ struct AntigravityMacApp: App {
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("新建本地对话") {
+                Button("New Conversation") {
                     appState.createNewConversation()
                 }
                 .keyboardShortcut("n", modifiers: .command)
-                Button("新建隔离 Git Worktree 线程") {
+                Button("New Git Worktree Thread") {
                     appState.createWorktreeConversation()
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+                Divider()
+                Button("Open Conversation Picker") {
+                    appState.showQuickSearch.toggle()
+                }
+                .keyboardShortcut("k", modifiers: .command)
             }
             CommandGroup(after: .sidebar) {
-                Button(appState.showInspector ? "隐藏辅助面板" : "显示辅助面板") {
+                Button(appState.showSidebar ? "Hide Sidebar" : "Show Sidebar") {
+                    appState.showSidebar.toggle()
+                }
+                .keyboardShortcut("b", modifiers: .command)
+
+                Button(appState.showInspector ? "Hide Side Panel" : "Show Side Panel") {
                     appState.showInspector.toggle()
                 }
                 .keyboardShortcut("\\", modifiers: .command)
+
+                Button("Toggle Terminal") {
+                    if appState.showInspector && appState.selectedInspectorTab == .terminal {
+                        appState.showInspector = false
+                    } else {
+                        appState.selectedInspectorTab = .terminal
+                        appState.showInspector = true
+                    }
+                }
+                .keyboardShortcut("j", modifiers: .command)
+
                 Divider()
                 ForEach(1..<10) { num in
-                    Button("切换至第 \(num) 个对话") {
+                    Button("Switch to Conversation \(num)") {
                         let visible = appState.conversations.filter { !$0.archived }
                         let ordered = visible.filter { $0.pinned } + visible.filter { !$0.pinned }
                         if num - 1 < ordered.count {
@@ -65,23 +86,23 @@ struct AntigravityMacApp: App {
                     .keyboardShortcut(KeyEquivalent(Character("\(num)")), modifiers: .command)
                 }
                 Divider()
-                Button("切换至软件工程布局 (Software Engineering)") {
+                Button("Software Engineering Layout") {
                     appState.setLayoutMode(.softwareEngineering)
                 }
-                Button("切换至知识工作布局 (Knowledge Work)") {
+                Button("Knowledge Work Layout") {
                     appState.setLayoutMode(.knowledgeWork)
                 }
             }
             CommandGroup(replacing: .appSettings) {
-                Button("设置...") {
-                    appState.selectedSection = .settings
+                Button("Settings...") {
+                    appState.openSettings(.general)
                 }
                 .keyboardShortcut(",", modifiers: .command)
                 Divider()
-                Button("安装命令行工具 'agy' 到终端") {
+                Button("Install 'agy' CLI to Terminal") {
                     appState.installBundledCLIToShellPath()
                 }
-                Button("登录 Google 账号 (agy login)") {
+                Button("Sign in with Google (agy login)") {
                     appState.openInteractiveLoginInTerminal()
                 }
             }

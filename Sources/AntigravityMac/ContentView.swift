@@ -36,19 +36,22 @@ struct ContentView: View {
     }
 
     private var palette: AgyPalette {
-        AgyPalette(isDark: effectiveIsDark)
+        AgyPalette(
+            isDark: effectiveIsDark,
+            strongContrast: (appState.preferences.contrastMode ?? "default") == "strong"
+        )
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
             UnifiedWindowConfigurator()
                 .frame(width: 0, height: 0)
 
             VStack(spacing: 0) {
-                // Official Antigravity Unified 36px Top Strip (Traffic Lights | Sidebar/Back/Fwd/Search ... More/Open IDE/Right Panel)
+                // Official Antigravity Unified 36px Top Strip
                 officialTopChromeBar
 
-                // Optional Quick Search Strip when magnifying glass is clicked
+                // Optional Quick Search Strip (⌘K / magnifying glass)
                 if appState.showQuickSearch {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass")
@@ -113,18 +116,29 @@ struct ContentView: View {
             .ignoresSafeArea(.container, edges: .top)
             .frame(minWidth: 960, minHeight: 620)
 
+            // Official Centered Floating Settings Modal Overlay (Matches all official Settings screenshots!)
+            if appState.showSettingsModal {
+                SettingsView()
+                    .transition(.opacity)
+                    .zIndex(20)
+            }
+
             // Toast Notification
             if let toast = appState.toastMessage {
-                Text(toast)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(palette.ctaFg)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(palette.ctaBg.opacity(0.92))
-                    .cornerRadius(9)
-                    .shadow(color: Color.black.opacity(0.18), radius: 10, y: 4)
-                    .padding(.bottom, 20)
-                    .transition(.opacity)
+                VStack {
+                    Spacer()
+                    Text(toast)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(palette.ctaFg)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(palette.ctaBg.opacity(0.92))
+                        .cornerRadius(9)
+                        .shadow(color: Color.black.opacity(0.18), radius: 10, y: 4)
+                        .padding(.bottom, 20)
+                }
+                .transition(.opacity)
+                .zIndex(30)
             }
         }
         .environment(\.agyPalette, palette)
@@ -132,7 +146,7 @@ struct ContentView: View {
         .onChange(of: appState.preferences.appearance) { _ in applySavedAppearance() }
     }
 
-    // MARK: - Official Antigravity Top Chrome Bar (36px, exact icon alignment)
+    // MARK: - Official Antigravity Top Chrome Bar (36px, exact breadcrumb & icon alignment)
 
     private var officialTopChromeBar: some View {
         HStack(spacing: 0) {
@@ -141,7 +155,7 @@ struct ContentView: View {
 
             // Left toolbar icons: Sidebar Toggle, Back, Forward, Search
             HStack(spacing: 4) {
-                topIconButton("sidebar.left", active: appState.showSidebar, help: "Toggle Sidebar") {
+                topIconButton("sidebar.left", active: appState.showSidebar, help: "Toggle Sidebar (⌘B)") {
                     withAnimation(.easeInOut(duration: 0.16)) {
                         appState.showSidebar.toggle()
                     }
@@ -152,23 +166,29 @@ struct ContentView: View {
                 topIconButton("arrow.right", disabled: !appState.canGoForward, help: "Forward") {
                     appState.goForward()
                 }
-                topIconButton("magnifyingglass", active: appState.showQuickSearch, help: "Search Conversations") {
+                topIconButton("magnifyingglass", active: appState.showQuickSearch, help: "Search Conversations (⌘K)") {
                     withAnimation(.easeInOut(duration: 0.14)) {
                         appState.showQuickSearch.toggle()
                     }
                 }
             }
 
-            Spacer()
-
-            // Subtle active conversation title ONLY when viewing a non-empty conversation
+            // Official Left-Aligned Active Conversation Breadcrumb (<project> / <title>) — Screenshot 28
             if appState.selectedSection == .conversations,
                let conv = appState.activeConversation,
                !conv.messages.isEmpty {
+                let projectName = URL(fileURLWithPath: conv.workingDirectory).lastPathComponent
                 HStack(spacing: 6) {
+                    Text(projectName)
+                        .font(.system(size: 12.5, weight: .regular))
+                        .foregroundColor(palette.textMuted)
+                        .lineLimit(1)
+                    Text("/")
+                        .font(.system(size: 12))
+                        .foregroundColor(palette.textMuted.opacity(0.65))
                     Text(conv.title)
                         .font(.system(size: 12.5, weight: .medium))
-                        .foregroundColor(palette.textSecondary)
+                        .foregroundColor(palette.textPrimary)
                         .lineLimit(1)
                     if let wt = conv.worktreeInfo {
                         Text(wt.branchName)
@@ -180,12 +200,13 @@ struct ContentView: View {
                             .cornerRadius(4)
                     }
                 }
-                .frame(maxWidth: 380)
+                .padding(.leading, appState.showSidebar ? 42 : 16)
+                .frame(maxWidth: 420, alignment: .leading)
             }
 
             Spacer()
 
-            // Right toolbar controls: match official screenshot (only Open IDE on Plugins/Settings; full controls on Conversations)
+            // Right toolbar controls
             HStack(spacing: 6) {
                 if appState.selectedSection == .conversations {
                     Menu {
@@ -199,6 +220,9 @@ struct ContentView: View {
                             Label("Switch Layout: \(appState.preferences.layoutMode == .softwareEngineering ? "Knowledge Work" : "Software Engineering")", systemImage: "rectangle.3.group")
                         }
                         Divider()
+                        Button(action: { appState.openSettings(.general) }) {
+                            Label("Settings...", systemImage: "gearshape")
+                        }
                         Button(action: { appState.installBundledCLIToShellPath() }) {
                             Label("Install 'agy' CLI to Terminal", systemImage: "terminal")
                         }
@@ -221,7 +245,7 @@ struct ContentView: View {
                 Button(action: { appState.openCurrentWorkspaceInIDE() }) {
                     Text("Open IDE")
                         .font(.system(size: 12, weight: .regular))
-                        .foregroundColor(palette.textPrimary.opacity(0.85))
+                        .foregroundColor(palette.textPrimary.opacity(0.88))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .agyHoverRow(isSelected: false, cornerRadius: 6)
@@ -230,7 +254,7 @@ struct ContentView: View {
                 .help("Open current workspace in Antigravity IDE / Editor")
 
                 if appState.selectedSection == .conversations {
-                    topIconButton("sidebar.right", active: appState.showInspector, help: "Toggle Auxiliary Panel (⌘\\)") {
+                    topIconButton("sidebar.right", active: appState.showInspector, help: "Toggle Side Panel (⌘\\)") {
                         withAnimation(.easeInOut(duration: 0.16)) {
                             appState.showInspector.toggle()
                         }
@@ -278,8 +302,7 @@ struct ContentView: View {
             PowertoolsView()
                 .background(palette.canvasBg)
         case .settings:
-            SettingsView()
-                .background(palette.canvasBg)
+            ChatCanvasView()
         }
     }
 

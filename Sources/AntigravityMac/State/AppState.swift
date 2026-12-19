@@ -11,6 +11,8 @@ final class AppState: ObservableObject {
     @Published var showSidebar: Bool = true
     @Published var showInspector: Bool = false
     @Published var showQuickSearch: Bool = false
+    @Published var showSettingsModal: Bool = false
+    @Published var activeSettingsTab: SettingsModalTab = .general
     @Published var searchText: String = ""
     @Published var executionTarget: ExecutionTargetKind = .localCheckout
     @Published var navHistory: [SidebarSection] = [.conversations]
@@ -70,6 +72,7 @@ final class AppState: ObservableObject {
     private let acpClient = ACPClient()
     private let streamRunner = StreamJSONRunner()
     private var sessionToConversationMap: [String: UUID] = [:]
+    private var turnStartTimes: [UUID: Date] = [:]
     private var activeACPTask: Task<Void, Never>?
     private var activeStreamTask: Task<Void, Never>?
     private var schedulerTimer: Timer?
@@ -234,7 +237,31 @@ final class AppState: ObservableObject {
 
     // MARK: - Navigation History & Open IDE
 
+    func openSettings(_ tab: SettingsModalTab = .general) {
+        activeSettingsTab = tab
+        showSettingsModal = true
+        if tab == .modelsUsage || tab == .environments || tab == .account {
+            Task { await refreshUsageAndServer() }
+        }
+    }
+
+    func startChatWithPrompt(_ prompt: String) {
+        createNewConversation()
+        composerInjectedText = prompt
+    }
+
+    func setMessageFeedback(messageId: UUID, feedback: Int?) {
+        guard let cIdx = activeConversationIndex,
+              let mIdx = conversations[cIdx].messages.firstIndex(where: { $0.id == messageId }) else { return }
+        conversations[cIdx].messages[mIdx].feedback = feedback
+        savePersistedState()
+    }
+
     func navigateTo(_ section: SidebarSection) {
+        if section == .settings {
+            openSettings(.general)
+            return
+        }
         if selectedSection != section {
             if navHistoryIndex < navHistory.count - 1 {
                 navHistory.removeSubrange((navHistoryIndex + 1)...)
@@ -588,6 +615,7 @@ final class AppState: ObservableObject {
         conversations[idx].messages.append(userMsg)
         conversations[idx].messages.append(assistantMsg)
         conversations[idx].updatedAt = Date()
+        turnStartTimes[convId] = Date()
         runStates[convId] = .running
         savePersistedState()
 
@@ -880,6 +908,9 @@ final class AppState: ObservableObject {
               !conversations[idx].messages.isEmpty else { return }
         let last = conversations[idx].messages.count - 1
         conversations[idx].messages[last].isStreaming = false
+        if let start = turnStartTimes.removeValue(forKey: conversationUUID) {
+            conversations[idx].messages[last].workedSeconds = max(1, Date().timeIntervalSince(start))
+        }
         if let err = errorText {
             conversations[idx].messages[last].errorMessage = err
             runStates[conversationUUID] = .error

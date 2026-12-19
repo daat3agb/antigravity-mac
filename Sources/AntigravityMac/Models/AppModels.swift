@@ -60,6 +60,28 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     }
 }
 
+enum SettingsModalTab: Hashable {
+    case general
+    case appearance
+    case voice
+    case keyboardShortcuts
+    case notifications
+    case modelsUsage
+    case permissions
+    case browser
+    case environments
+    case conversations
+    case account
+    case project(UUID)
+}
+
+struct KeyValueEntry: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var key: String
+    var value: String
+    var hostPattern: String = "*"
+}
+
 enum ExecutionTargetKind: String, CaseIterable, Identifiable, Codable {
     case localCheckout = "Local Checkout"
     case newWorktree = "New Git Worktree"
@@ -386,6 +408,8 @@ struct ChatMessage: Identifiable, Codable, Hashable {
     var isStreaming: Bool = false
     var errorMessage: String?
     var tokenInfo: String?
+    var workedSeconds: Double?
+    var feedback: Int? // 1 = thumbsUp, -1 = thumbsDown
 }
 
 struct ConversationThread: Identifiable, Codable {
@@ -593,6 +617,31 @@ struct AppPreferences: Codable {
     var appearance: String = "system"
     var conversationWidth: ConversationWidthMode = .standard
     var fontSize: Double = 14.0
+
+    // Official Antigravity 2.42 Settings Preferences (optional/defaulted for seamless migration)
+    var queuedMessagesMode: String? = "queue" // "queue" | "immediate"
+    var preventSleep: Bool? = true
+    var keepInMenuBar: Bool? = true
+    var autoCheckUpdates: Bool? = true
+    var conversationStepsMode: String? = "default" // "default" | "verbose"
+    var contrastMode: String? = "default" // "default" | "strong"
+    var fontFamily: String? = "Google Sans"
+    var seasonalTouches: Bool? = false
+    var soundForAgent: Bool? = false
+    var soundVolume: Double? = 100.0
+    var voiceVolume: Double? = 100.0
+    var orchestratorModel: String? = "pro"
+    var executorModel: String? = ""
+    var enableAICreditOverages: Bool? = false
+    var geminiAPIKey: String? = ""
+    var openLinksIn: String? = "builtin" // "external" | "builtin"
+    var downloadLocation: String? = ""
+    var remoteControlEnabled: Bool? = false
+    var remoteDeviceName: String? = ""
+    var hideNameAndEmail: Bool? = false
+    var marketingEmails: Bool? = false
+    var networkSecrets: [KeyValueEntry]? = []
+    var environmentVariables: [KeyValueEntry]? = []
 }
 
 // MARK: - Settings JSON Bridge Model

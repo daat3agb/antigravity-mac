@@ -146,20 +146,20 @@ struct SidebarView: View {
                 .padding(.bottom, 12)
             }
 
-            // Bottom Pinned Settings Entry
-            Button(action: { appState.navigateTo(.settings) }) {
+            // Bottom Pinned Settings Entry (opens official centered Settings modal)
+            Button(action: { appState.openSettings(.general) }) {
                 HStack(spacing: 8) {
                     Image(systemName: "gearshape")
                         .font(.system(size: 13))
-                        .foregroundColor(appState.selectedSection == .settings ? palette.textPrimary : palette.textSecondary)
+                        .foregroundColor(appState.showSettingsModal ? palette.textPrimary : palette.textSecondary)
                     Text("Settings")
-                        .font(.system(size: 12.5, weight: appState.selectedSection == .settings ? .semibold : .medium))
+                        .font(.system(size: 12.5, weight: appState.showSettingsModal ? .semibold : .medium))
                         .foregroundColor(palette.textPrimary)
                     Spacer()
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
-                .agyHoverRow(isSelected: appState.selectedSection == .settings, cornerRadius: 7)
+                .agyHoverRow(isSelected: appState.showSettingsModal, cornerRadius: 7)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 6)

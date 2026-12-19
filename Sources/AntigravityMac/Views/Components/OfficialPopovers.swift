@@ -1,13 +1,14 @@
 import SwiftUI
 import AppKit
 
-/// Pixel-faithful Official Antigravity Model + Cascading Thinking Effort Popover (Screenshot 4).
+/// Pixel-faithful Official Antigravity Model + Cascading Thinking Effort Popover (Screenshot 28).
 struct OfficialModelSelectorPopover: View {
     @Environment(\.agyPalette) var palette
     let currentModel: String
     let currentEffort: ReasoningEffort
     let cliModels: [AgyModelInfo]
     let onSelect: (String, ReasoningEffort) -> Void
+    let onRefreshModels: () -> Void
     let onViewUsage: () -> Void
     let onDismiss: () -> Void
 
@@ -20,20 +21,28 @@ struct OfficialModelSelectorPopover: View {
         let defaultEffortLabel: String
         let isNew: Bool
         let isPartner: Bool
+        let isOrchestrator: Bool
     }
 
     private var displayModels: [PresetModel] {
         var list: [PresetModel] = [
-            .init(id: "", name: "Gemini Neon", defaultEffortLabel: "Extra High", isNew: true, isPartner: false),
-            .init(id: "pro", name: "Gemini Carbon", defaultEffortLabel: "Medium", isNew: false, isPartner: false),
-            .init(id: "flash", name: "Gemini Helium", defaultEffortLabel: "Medium", isNew: true, isPartner: false),
-            .init(id: "flash_lite", name: "Gemini Hydrogen", defaultEffortLabel: "Medium", isNew: false, isPartner: false),
-            .init(id: "orchestrator", name: "Orchestrator", defaultEffortLabel: "Gemini Neon High", isNew: true, isPartner: false)
+            .init(id: "", name: "Gemini Neon", defaultEffortLabel: "Extra High", isNew: true, isPartner: false, isOrchestrator: false),
+            .init(id: "pro", name: "Gemini Carbon", defaultEffortLabel: "Medium", isNew: false, isPartner: false, isOrchestrator: false),
+            .init(id: "flash", name: "Gemini Helium", defaultEffortLabel: "Medium", isNew: true, isPartner: false, isOrchestrator: false),
+            .init(id: "flash_lite", name: "Gemini Hydrogen", defaultEffortLabel: "Medium", isNew: false, isPartner: false, isOrchestrator: false),
+            .init(id: "orchestrator", name: "Orchestrator", defaultEffortLabel: "Gemini Carbon High", isNew: true, isPartner: false, isOrchestrator: true)
         ]
-        // Append any additional models discovered from local `agy models`
         for m in cliModels where !m.id.isEmpty {
             if !list.contains(where: { $0.id == m.id }) {
-                list.append(.init(id: m.id, name: m.displayName, defaultEffortLabel: "Medium", isNew: false, isPartner: m.displayName.lowercased().contains("claude")))
+                let lower = m.displayName.lowercased()
+                list.append(.init(
+                    id: m.id,
+                    name: m.displayName,
+                    defaultEffortLabel: "Medium",
+                    isNew: false,
+                    isPartner: lower.contains("claude") || lower.contains("gpt"),
+                    isOrchestrator: false
+                ))
             }
         }
         return list
@@ -45,12 +54,22 @@ struct OfficialModelSelectorPopover: View {
         HStack(alignment: .top, spacing: 0) {
             // Left Column: Model List + View Usage + Plan Footer
             VStack(alignment: .leading, spacing: 0) {
-                Text("Model")
-                    .font(.system(size: 11.5, weight: .regular))
-                    .foregroundColor(palette.textMuted)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 10)
-                    .padding(.bottom, 6)
+                HStack {
+                    Text("Model")
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundColor(palette.textMuted)
+                    Spacer()
+                    Button(action: onRefreshModels) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11))
+                            .foregroundColor(palette.textMuted)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Refresh available models")
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
 
                 VStack(spacing: 1) {
                     ForEach(displayModels) { item in
@@ -65,7 +84,15 @@ struct OfficialModelSelectorPopover: View {
                                         .font(.system(size: 11))
                                         .foregroundColor(Color(hex: 0xC86A42))
                                         .frame(width: 14)
+                                } else if !item.isOrchestrator {
+                                    Image(systemName: "sparkle")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundColor(palette.accent)
+                                        .frame(width: 14)
+                                } else {
+                                    Spacer().frame(width: 14)
                                 }
+
                                 Text(item.name)
                                     .font(.system(size: 12.5, weight: isSelected ? .medium : .regular))
                                     .foregroundColor(palette.textPrimary)
@@ -77,13 +104,16 @@ struct OfficialModelSelectorPopover: View {
                                     .lineLimit(1)
 
                                 if item.isNew {
-                                    Text("New")
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundColor(palette.textSecondary)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(palette.surface)
-                                        .cornerRadius(4)
+                                    HStack(spacing: 2) {
+                                        Text("New")
+                                        Image(systemName: "info.circle").font(.system(size: 8.5))
+                                    }
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundColor(palette.textSecondary)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(palette.surface)
+                                    .cornerRadius(4)
                                 }
 
                                 Spacer(minLength: 6)
@@ -133,34 +163,34 @@ struct OfficialModelSelectorPopover: View {
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Google AI Pro / Ultra")
+                        Text("Google AI Pro")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(palette.textPrimary)
-                        Text("View quota & rate limits")
+                        Text("Higher limits on AI Ultra")
                             .font(.system(size: 11))
                             .foregroundColor(palette.textMuted)
                     }
                     Spacer()
                     Button(action: onViewUsage) {
-                        Text("Usage")
+                        Text("Upgrade to AI Ultra")
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundColor(palette.textPrimary)
-                            .padding(.horizontal, 11)
+                            .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(palette.surfaceElevated)
-                            .cornerRadius(99)
-                            .overlay(RoundedRectangle(cornerRadius: 99).stroke(palette.borderStrong, lineWidth: 1))
+                            .background(palette.surface)
+                            .cornerRadius(7)
+                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(palette.hairline, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
             }
-            .frame(width: 286)
+            .frame(width: 296)
 
             Rectangle().fill(palette.hairline).frame(width: 1)
 
-            // Right Cascading Column: Thinking Effort (Exact Match to Screenshot 4!)
+            // Right Cascading Column: Thinking Effort
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     Text("Thinking effort")
@@ -212,7 +242,7 @@ struct OfficialModelSelectorPopover: View {
     }
 }
 
-/// Pixel-faithful Official Antigravity Permissions Popover (Screenshot 5):
+/// Pixel-faithful Official Antigravity Permissions Popover:
 /// Request Review | Turbo | Plan with 2-line descriptions and right checkmark.
 struct OfficialPermissionsPopover: View {
     @Environment(\.agyPalette) var palette

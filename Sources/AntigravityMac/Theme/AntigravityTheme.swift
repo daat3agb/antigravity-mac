@@ -1,38 +1,56 @@
 import SwiftUI
 import AppKit
 
-/// Official Google Antigravity 2.0 Design Tokens (Light & Matte Dark `#121317`).
+/// Official Google Antigravity 2.42 Design Tokens
+/// Exact hexes from Official Appearance Settings:
+/// Light: Bg #FFFFFF, Fg #0A0A0C, Accent #2F75C3
+/// Dark:  Bg #070708, Fg #FFFFFF, Accent #2F71E3
 struct AgyPalette {
     let isDark: Bool
+    var strongContrast: Bool = false
 
     // Surfaces
-    var canvasBg: Color { isDark ? Color(hex: 0x121317) : Color(hex: 0xFFFFFF) }
-    var sidebarBg: Color { isDark ? Color(hex: 0x16181D) : Color(hex: 0xF7F8FA) }
-    var panelBg: Color { isDark ? Color(hex: 0x15171C) : Color(hex: 0xFAFAFC) }
-    var surface: Color { isDark ? Color(hex: 0x1C1F26) : Color(hex: 0xF4F5F8) }
-    var surfaceElevated: Color { isDark ? Color(hex: 0x1E2129) : Color(hex: 0xFFFFFF) }
-    var surfaceHover: Color { isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.045) }
+    var canvasBg: Color { isDark ? Color(hex: 0x070708) : Color(hex: 0xFFFFFF) }
+    var sidebarBg: Color { isDark ? Color(hex: 0x101114) : Color(hex: 0xF7F7F8) }
+    var modalSidebarBg: Color { isDark ? Color(hex: 0x131418) : Color(hex: 0xF6F7F9) }
+    var panelBg: Color { isDark ? Color(hex: 0x111216) : Color(hex: 0xFAFAFB) }
+    var surface: Color { isDark ? Color(hex: 0x191B20) : Color(hex: 0xF3F4F6) }
+    var surfaceElevated: Color { isDark ? Color(hex: 0x1B1D23) : Color(hex: 0xFFFFFF) }
+    var surfaceHover: Color { isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.042) }
     var surfaceSelected: Color { isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.065) }
-    var userBubbleBg: Color { isDark ? Color(hex: 0x222630) : Color(hex: 0xF1F3F6) }
-    var codeBg: Color { isDark ? Color(hex: 0x0E1014) : Color(hex: 0xF6F8FA) }
-    var codeHeaderBg: Color { isDark ? Color(hex: 0x181B22) : Color(hex: 0xECEFF4) }
+    var userBubbleBg: Color { isDark ? Color(hex: 0x20232B) : Color(hex: 0xF2F3F5) }
+    var codeBg: Color { isDark ? Color(hex: 0x0D0F13) : Color(hex: 0xF6F8FA) }
+    var codeHeaderBg: Color { isDark ? Color(hex: 0x16181F) : Color(hex: 0xECEFF4) }
+    var modalBackdrop: Color { Color.black.opacity(isDark ? 0.52 : 0.28) }
 
     // Hairlines & Borders
-    var hairline: Color { isDark ? Color.white.opacity(0.085) : Color.black.opacity(0.075) }
-    var borderStrong: Color { isDark ? Color.white.opacity(0.15) : Color.black.opacity(0.13) }
+    var hairline: Color {
+        if strongContrast {
+            return isDark ? Color.white.opacity(0.16) : Color.black.opacity(0.14)
+        }
+        return isDark ? Color.white.opacity(0.085) : Color.black.opacity(0.075)
+    }
+    var borderStrong: Color {
+        if strongContrast {
+            return isDark ? Color.white.opacity(0.26) : Color.black.opacity(0.22)
+        }
+        return isDark ? Color.white.opacity(0.15) : Color.black.opacity(0.125)
+    }
 
     // Text
-    var textPrimary: Color { isDark ? Color(hex: 0xF5F7FA) : Color(hex: 0x141518) }
-    var textSecondary: Color { isDark ? Color(hex: 0x9BA1AE) : Color(hex: 0x5F6368) }
-    var textMuted: Color { isDark ? Color(hex: 0x6C727F) : Color(hex: 0x8E939E) }
+    var textPrimary: Color { isDark ? Color(hex: 0xFFFFFF) : Color(hex: 0x0A0A0C) }
+    var textSecondary: Color { isDark ? Color(hex: 0xA1A6B2) : Color(hex: 0x5E626A) }
+    var textMuted: Color { isDark ? Color(hex: 0x6E7380) : Color(hex: 0x8A8F99) }
 
-    // Brand Accents (Google Blue + Minimalist Monochrome CTA)
-    var accent: Color { isDark ? Color(hex: 0x4C8DFF) : Color(hex: 0x1A73E8) }
-    var ctaBg: Color { isDark ? Color(hex: 0xFFFFFF) : Color(hex: 0x18191C) }
-    var ctaFg: Color { isDark ? Color(hex: 0x121317) : Color(hex: 0xFFFFFF) }
-    var green: Color { isDark ? Color(hex: 0x34D399) : Color(hex: 0x1E8E3E) }
+    // Brand Accents (Exact Official Antigravity Hexes)
+    var accent: Color { isDark ? Color(hex: 0x2F71E3) : Color(hex: 0x2F75C3) }
+    var softBlueBg: Color { isDark ? Color(hex: 0x162236) : Color(hex: 0xF3F7FD) }
+    var softBlueBorder: Color { isDark ? Color(hex: 0x2F71E3).opacity(0.45) : Color(hex: 0xC8DCF5) }
+    var ctaBg: Color { isDark ? Color(hex: 0xFFFFFF) : Color(hex: 0x0A0A0C) }
+    var ctaFg: Color { isDark ? Color(hex: 0x070708) : Color(hex: 0xFFFFFF) }
+    var green: Color { isDark ? Color(hex: 0x34D399) : Color(hex: 0x4E8E3E) }
     var amber: Color { isDark ? Color(hex: 0xFBBF24) : Color(hex: 0xD97706) }
-    var red: Color { isDark ? Color(hex: 0xF87171) : Color(hex: 0xD93025) }
+    var red: Color { isDark ? Color(hex: 0xF87171) : Color(hex: 0xE25041) }
     var purple: Color { isDark ? Color(hex: 0xA78BFA) : Color(hex: 0x7C3AED) }
 }
 

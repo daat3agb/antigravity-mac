@@ -1,182 +1,288 @@
 import SwiftUI
 
+/// Pixel-faithful Official Antigravity "Automations" Page (Screenshots 21 & 22):
+/// Centered 680px canvas with "Automations" header, "✨ Create with Prompt" & "+ New" pills,
+/// account connection banner, soft blue "Set up or change a remote automation in chat" card,
+/// and clean empty state / scheduled automation cards.
 struct ScheduledTasksView: View {
     @EnvironmentObject var appState: AppState
+    @Environment(\.agyPalette) var palette
     @State private var showCreateSheet = false
-    @State private var selectedTaskId: UUID?
+    @State private var expandedTaskId: UUID?
+
+    private var isAccountConnected: Bool {
+        !appState.usageReport.accountEmail.isEmpty
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("定时任务")
-                        .font(.system(size: 18, weight: .bold))
-                    Text("定时自动通过 agy 执行巡检、测试总结或周期性 Agent 任务，完成后发送系统通知")
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
-                }
-                Spacer()
-                Button(action: { showCreateSheet = true }) {
-                    Label("新建定时任务", systemImage: "plus")
-                }
-                .buttonStyle(.borderedProminent)
-            }
-            .padding(18)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                // Header: Automations | [✨ Create with Prompt] [+ New]
+                HStack(spacing: 8) {
+                    Text("Automations")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(palette.textPrimary)
 
-            Divider()
-
-            if appState.scheduledTasks.isEmpty {
-                VStack(spacing: 12) {
                     Spacer()
-                    Image(systemName: "clock.arrow.circlepath")
-                        .font(.system(size: 36))
-                        .foregroundColor(.secondary)
-                    Text("还没有定时任务")
-                        .font(.headline)
-                    Text("例如：每天早上 9 点检查项目 Git 状态与测试，或每隔 1 小时巡检日志。")
-                        .font(.system(size: 12.5))
-                        .foregroundColor(.secondary)
-                    Button("创建第一个定时任务") { showCreateSheet = true }
-                        .buttonStyle(.borderedProminent)
-                    Spacer()
-                }
-            } else {
-                HSplitView {
-                    List(appState.scheduledTasks, selection: $selectedTaskId) { task in
-                        HStack(spacing: 8) {
-                            Toggle("", isOn: Binding(
-                                get: { task.enabled },
-                                set: { val in
-                                    var updated = task
-                                    updated.enabled = val
-                                    appState.updateScheduledTask(updated)
-                                }
-                            ))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .controlSize(.mini)
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(task.name)
-                                    .font(.system(size: 13, weight: .semibold))
-                                Text(scheduleSummary(task))
-                                    .font(.system(size: 11))
-                                    .foregroundColor(.secondary)
-                                Text("上次状态: \(task.lastStatus)")
-                                    .font(.system(size: 10.5))
-                                    .foregroundColor(task.lastStatus.contains("失败") ? .red : .secondary)
-                            }
-                            Spacer()
+                    Button(action: {
+                        appState.startChatWithPrompt("Help me set up a scheduled automation: ")
+                    }) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11))
+                            Text("Create with Prompt")
+                                .font(.system(size: 12, weight: .medium))
                         }
-                        .padding(.vertical, 4)
-                        .tag(task.id)
-                        .contentShape(Rectangle())
-                        .onTapGesture { selectedTaskId = task.id }
+                        .foregroundColor(palette.textPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(palette.surface)
+                        .cornerRadius(99)
                     }
-                    .frame(minWidth: 250, idealWidth: 280, maxWidth: 360)
+                    .buttonStyle(.plain)
 
-                    if let id = selectedTaskId,
-                       let task = appState.scheduledTasks.first(where: { $0.id == id }) {
-                        ScheduledTaskDetailView(task: task)
-                    } else if let first = appState.scheduledTasks.first {
-                        ScheduledTaskDetailView(task: first)
+                    Button(action: { showCreateSheet = true }) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11, weight: .medium))
+                            Text("New")
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundColor(palette.textPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(palette.surface)
+                        .cornerRadius(99)
                     }
+                    .buttonStyle(.plain)
+                }
+
+                // Account status banner (Matches Screenshot 21/22)
+                HStack(spacing: 10) {
+                    Image(systemName: isAccountConnected ? "checkmark.circle" : "exclamationmark.triangle")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(isAccountConnected ? palette.green : palette.textSecondary)
+                    Text(isAccountConnected
+                         ? "Connected as \(appState.usageReport.accountEmail). Local & scheduled automations are ready."
+                         : "Connect an account so the agent can run automations while you're offline.")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(palette.textPrimary)
+                    Spacer()
+                    Button(isAccountConnected ? "Account" : "Connect") {
+                        if isAccountConnected {
+                            appState.openSettings(.account)
+                        } else {
+                            appState.openInteractiveLoginInTerminal()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(palette.textPrimary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(palette.surfaceElevated)
+                    .cornerRadius(7)
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(palette.hairline, lineWidth: 1))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(palette.surface.opacity(0.75))
+                .cornerRadius(10)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.hairline, lineWidth: 1))
+
+                // Soft Blue Highlight Card: Set up or change a remote automation in chat
+                HStack(spacing: 14) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(palette.accent.opacity(0.12))
+                            .frame(width: 34, height: 34)
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 14))
+                            .foregroundColor(palette.accent)
+                    }
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Set up or change a remote automation in chat")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(palette.textPrimary)
+                        Text("Describe what should run and when — the agent will ask any follow-up questions and configure the schedule for you.")
+                            .font(.system(size: 12))
+                            .foregroundColor(palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 10)
+
+                    Button(action: {
+                        appState.startChatWithPrompt("I want to set up a recurring automation. Please ask me what task to run and on what schedule: ")
+                    }) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "text.bubble")
+                                .font(.system(size: 11.5))
+                            Text("Set up in chat")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7)
+                        .background(palette.accent)
+                        .cornerRadius(8)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(16)
+                .background(palette.softBlueBg)
+                .cornerRadius(12)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.softBlueBorder, lineWidth: 1))
+
+                // Empty State OR Clean Automation Cards
+                if appState.scheduledTasks.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("No automations yet")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(palette.textPrimary)
+                        Text("Run a prompt on a schedule, like a morning summary of yesterday's changes. Runs show up here.")
+                            .font(.system(size: 12.5))
+                            .foregroundColor(palette.textMuted)
+                            .frame(maxWidth: 420, alignment: .leading)
+                    }
+                    .padding(.top, 56)
+                } else {
+                    VStack(spacing: 10) {
+                        ForEach(appState.scheduledTasks) { task in
+                            automationRowCard(task)
+                        }
+                    }
+                    .padding(.top, 12)
                 }
             }
+            .frame(maxWidth: 680, alignment: .leading)
+            .padding(.horizontal, 36)
+            .padding(.top, 28)
+            .padding(.bottom, 40)
+            .frame(maxWidth: .infinity)
         }
+        .background(palette.canvasBg)
         .sheet(isPresented: $showCreateSheet) {
             CreateScheduledTaskSheet(defaultWorkingDir: appState.activeWorkingDirectory) { newTask in
                 appState.addScheduledTask(newTask)
-                selectedTaskId = newTask.id
+                expandedTaskId = newTask.id
             }
         }
+    }
+
+    private func automationRowCard(_ task: ScheduledTaskItem) -> some View {
+        let isExpanded = expandedTaskId == task.id
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Toggle("", isOn: Binding(
+                    get: { task.enabled },
+                    set: { val in
+                        var updated = task
+                        updated.enabled = val
+                        appState.updateScheduledTask(updated)
+                    }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(task.name)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(palette.textPrimary)
+                    HStack(spacing: 8) {
+                        Text(scheduleSummary(task))
+                            .font(.system(size: 11.5))
+                            .foregroundColor(palette.textSecondary)
+                        Text("·")
+                            .foregroundColor(palette.textMuted)
+                        Text(task.lastStatus)
+                            .font(.system(size: 11.5))
+                            .foregroundColor(task.lastStatus.contains("失败") ? palette.red : palette.textMuted)
+                    }
+                }
+
+                Spacer()
+
+                Button(action: { appState.runScheduledTaskNow(task.id) }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "play.fill").font(.system(size: 9.5))
+                        Text("Run").font(.system(size: 11.5, weight: .medium))
+                    }
+                    .foregroundColor(palette.textPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(palette.surface)
+                    .cornerRadius(7)
+                }
+                .buttonStyle(.plain)
+                .disabled(task.lastStatus == "运行中...")
+
+                Button(action: {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        expandedTaskId = isExpanded ? nil : task.id
+                    }
+                }) {
+                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11))
+                        .foregroundColor(palette.textMuted)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+
+                Button(action: { appState.deleteScheduledTask(task.id) }) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(palette.textMuted)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(14)
+
+            if isExpanded {
+                Rectangle().fill(palette.hairline).frame(height: 1)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(task.workingDirectory)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(palette.textMuted)
+                    Text(task.prompt)
+                        .font(.system(size: 12.5))
+                        .foregroundColor(palette.textPrimary)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(palette.surface)
+                        .cornerRadius(8)
+
+                    if !task.lastOutput.isEmpty {
+                        Text("Latest Output")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(palette.textSecondary)
+                        MarkdownContentView(markdown: task.lastOutput, fontSize: 12)
+                            .padding(10)
+                            .background(palette.codeBg)
+                            .cornerRadius(8)
+                    }
+                }
+                .padding(14)
+            }
+        }
+        .background(palette.surfaceElevated)
+        .cornerRadius(11)
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(palette.hairline, lineWidth: 1))
     }
 
     private func scheduleSummary(_ task: ScheduledTaskItem) -> String {
         switch task.scheduleKind {
         case .intervalMinutes:
-            return "每隔 \(task.intervalMinutes) 分钟"
+            return "Every \(task.intervalMinutes)m"
         case .daily:
-            return String(format: "每天 %02d:%02d", task.dailyHour, task.dailyMinute)
+            return String(format: "Daily at %02d:%02d", task.dailyHour, task.dailyMinute)
         case .oneShot:
             let df = DateFormatter()
             df.dateFormat = "MM-dd HH:mm"
-            return "单次 \(df.string(from: task.oneShotDate))"
-        }
-    }
-}
-
-private struct ScheduledTaskDetailView: View {
-    @EnvironmentObject var appState: AppState
-    let task: ScheduledTaskItem
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(task.name)
-                            .font(.system(size: 17, weight: .bold))
-                        Text("工作区: \(task.workingDirectory)")
-                            .font(.system(size: 11.5, design: .monospaced))
-                            .foregroundColor(.secondary)
-                    }
-                    Spacer()
-                    Button(action: { appState.runScheduledTaskNow(task.id) }) {
-                        Label("立即运行", systemImage: "play.fill")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(task.lastStatus == "运行中...")
-
-                    Button(role: .destructive) {
-                        appState.deleteScheduledTask(task.id)
-                    } label: {
-                        Image(systemName: "trash")
-                    }
-                }
-
-                Divider()
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("提示词 (Prompt)")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundColor(.secondary)
-                    Text(task.prompt)
-                        .font(.system(size: 13))
-                        .textSelection(.enabled)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(NSColor.controlBackgroundColor))
-                        .cornerRadius(8)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("最近执行输出")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundColor(.secondary)
-                        Spacer()
-                        if let last = task.lastRunAt {
-                            Text("运行于 \(last.formatted(date: .abbreviated, time: .standard))")
-                                .font(.system(size: 11))
-                                .foregroundColor(.secondary)
-                        }
-                    }
-
-                    if task.lastOutput.isEmpty {
-                        Text("尚未产生输出。点击「立即运行」可手动测试。")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                    } else {
-                        MarkdownContentView(markdown: task.lastOutput, fontSize: 12.5)
-                            .padding(12)
-                            .background(Color(NSColor.textBackgroundColor))
-                            .cornerRadius(8)
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.2)))
-                    }
-                }
-            }
-            .padding(20)
+            return "Once on \(df.string(from: task.oneShotDate))"
         }
     }
 }
@@ -189,7 +295,7 @@ private struct CreateScheduledTaskSheet: View {
     @State private var name = ""
     @State private var prompt = ""
     @State private var workingDir = ""
-    @State private var kind: ScheduledTaskItem.ScheduleKind = .intervalMinutes
+    @State private var kind: ScheduledTaskItem.ScheduleKind = .daily
     @State private var intervalMinutes = 60
     @State private var dailyHour = 9
     @State private var dailyMinute = 0
@@ -198,15 +304,15 @@ private struct CreateScheduledTaskSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("新建定时任务").font(.headline)
+            Text("New Automation").font(.headline)
 
-            TextField("任务名称（如：每日代码测试巡检）", text: $name)
+            TextField("Automation name (e.g. Morning Git Summary)", text: $name)
                 .textFieldStyle(.roundedBorder)
 
             HStack {
-                TextField("工作区目录", text: $workingDir)
+                TextField("Workspace directory", text: $workingDir)
                     .textFieldStyle(.roundedBorder)
-                Button("选择...") {
+                Button("Browse...") {
                     if let url = NativeFilePicker.chooseDirectory() {
                         workingDir = url.path
                     }
@@ -214,14 +320,14 @@ private struct CreateScheduledTaskSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("任务 Prompt").font(.caption).foregroundColor(.secondary)
+                Text("Prompt").font(.caption).foregroundColor(.secondary)
                 TextEditor(text: $prompt)
                     .font(.system(size: 13))
                     .frame(height: 90)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
             }
 
-            Picker("触发频率", selection: $kind) {
+            Picker("Schedule", selection: $kind) {
                 ForEach(ScheduledTaskItem.ScheduleKind.allCases) { k in
                     Text(k.rawValue).tag(k)
                 }
@@ -230,24 +336,24 @@ private struct CreateScheduledTaskSheet: View {
 
             switch kind {
             case .intervalMinutes:
-                Stepper("每隔 \(intervalMinutes) 分钟执行一次", value: $intervalMinutes, in: 1...1440, step: 5)
+                Stepper("Every \(intervalMinutes) minutes", value: $intervalMinutes, in: 1...1440, step: 5)
             case .daily:
                 HStack {
-                    Stepper("小时: \(dailyHour)", value: $dailyHour, in: 0...23)
-                    Stepper("分钟: \(dailyMinute)", value: $dailyMinute, in: 0...59, step: 5)
+                    Stepper("Hour: \(dailyHour)", value: $dailyHour, in: 0...23)
+                    Stepper("Min: \(dailyMinute)", value: $dailyMinute, in: 0...59, step: 5)
                 }
             case .oneShot:
-                DatePicker("执行时间", selection: $oneShotDate, displayedComponents: [.date, .hourAndMinute])
+                DatePicker("Run at", selection: $oneShotDate, displayedComponents: [.date, .hourAndMinute])
             }
 
-            Toggle("在沙箱模式 (--sandbox) 中运行", isOn: $sandbox)
+            Toggle("Run inside sandbox (--sandbox)", isOn: $sandbox)
 
             HStack {
                 Spacer()
-                Button("取消") { presentationMode.wrappedValue.dismiss() }
-                Button("创建") {
+                Button("Cancel") { presentationMode.wrappedValue.dismiss() }
+                Button("Create") {
                     let task = ScheduledTaskItem(
-                        name: name.isEmpty ? "未命名定时任务" : name,
+                        name: name.isEmpty ? "Untitled Automation" : name,
                         prompt: prompt,
                         workingDirectory: workingDir.isEmpty ? defaultWorkingDir : workingDir,
                         sandbox: sandbox,
