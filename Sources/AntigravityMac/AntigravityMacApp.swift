@@ -38,16 +38,27 @@ struct AntigravityMacApp: App {
         .windowStyle(.titleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("新建对话") {
+                Button("新建本地对话") {
                     appState.createNewConversation()
                 }
                 .keyboardShortcut("n", modifiers: .command)
+                Button("新建隔离 Git Worktree 线程") {
+                    appState.createWorktreeConversation()
+                }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
             }
             CommandGroup(after: .sidebar) {
                 Button(appState.showInspector ? "隐藏辅助面板" : "显示辅助面板") {
                     appState.showInspector.toggle()
                 }
                 .keyboardShortcut("\\", modifiers: .command)
+                Divider()
+                Button("切换至软件工程布局 (Software Engineering)") {
+                    appState.setLayoutMode(.softwareEngineering)
+                }
+                Button("切换至知识工作布局 (Knowledge Work)") {
+                    appState.setLayoutMode(.knowledgeWork)
+                }
             }
             CommandGroup(replacing: .appSettings) {
                 Button("设置...") {

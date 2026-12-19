@@ -7,9 +7,15 @@ import UserNotifications
 final class AppState: ObservableObject {
     // Navigation
     @Published var selectedSection: SidebarSection = .conversations
-    @Published var selectedInspectorTab: InspectorTab = .activity
+    @Published var selectedInspectorTab: InspectorTab = .reviewChanges
     @Published var showInspector: Bool = true
     @Published var searchText: String = ""
+
+    // Antigravity 2.0 Diff Review, Live Browser, Composer Bridge
+    @Published var diffFilterMode: DiffFilterMode = .uncommitted
+    @Published var liveBrowserURL: String = "http://localhost:3000"
+    @Published var composerInjectedText: String?
+    @Published var composerInjectedAttachments: [AttachmentItem] = []
 
     // Core data
     @Published var preferences: AppPreferences = AppPreferences()
@@ -197,7 +203,14 @@ final class AppState: ObservableObject {
 
     func refreshInspector() async {
         let cwd = activeWorkingDirectory
-        let git = await cliService.fetchGitStatus(in: cwd)
+        let edited = activeConversation?.editedFiles ?? []
+        let baseBranch = activeConversation?.worktreeInfo?.baseBranch
+        let git = await cliService.fetchGitChanges(
+            in: cwd,
+            mode: diffFilterMode,
+            agentEditedFiles: edited,
+            baseBranch: baseBranch
+        )
         self.isGitRepo = git.isGitRepo
         self.gitBranch = git.branch
         self.gitChanges = git.changes
@@ -206,7 +219,179 @@ final class AppState: ObservableObject {
 
     func loadDiff(for file: String) async {
         selectedDiffFile = file
-        selectedDiffContent = await cliService.fetchGitDiff(in: activeWorkingDirectory, filePath: file)
+        selectedDiffContent = await cliService.fetchGitDiff(
+            in: activeWorkingDirectory,
+            filePath: file,
+            mode: diffFilterMode,
+            baseBranch: activeConversation?.worktreeInfo?.baseBranch
+        )
+    }
+
+    // MARK: - Antigravity 2.0 Layout, Worktrees, Review Comments & Browser Bridge
+
+    func setLayoutMode(_ mode: InterfaceLayoutMode) {
+        preferences.layoutMode = mode
+        if mode == .knowledgeWork && selectedInspectorTab.isEngineeringOnly {
+            selectedInspectorTab = .artifacts
+        }
+        savePersistedState()
+    }
+
+    func openReviewForCurrentConversation(mode: DiffFilterMode = .agentEdits) {
+        if preferences.layoutMode == .knowledgeWork {
+            preferences.layoutMode = .softwareEngineering
+        }
+        diffFilterMode = mode
+        selectedInspectorTab = .reviewChanges
+        showInspector = true
+        Task {
+            await refreshInspector()
+            if let first = gitChanges.first {
+                await loadDiff(for: first.path)
+            }
+        }
+    }
+
+    func createWorktreeConversation(in project: WorkspaceProject? = nil, title: String = "Worktree 线程") {
+        let targetProject = project ?? activeProject
+        let repoPath = targetProject?.path ?? activeWorkingDirectory
+        showToast("正在创建隔离 Git Worktree...")
+        Task {
+            let result = await cliService.createGitWorktree(from: repoPath, label: title)
+            switch result {
+            case .success(let wt):
+                let conv = ConversationThread(
+                    title: title,
+                    projectId: targetProject?.id,
+                    workingDirectory: wt.worktreePath,
+                    worktreeInfo: wt,
+                    model: targetProject?.overrideModel ?? preferences.defaultModel,
+                    effort: targetProject?.overrideEffort ?? preferences.defaultEffort,
+                    mode: targetProject?.overrideMode ?? preferences.defaultMode,
+                    sandboxEnabled: targetProject?.overrideSandbox ?? preferences.defaultSandbox,
+                    messages: [
+                        ChatMessage(
+                            role: .system,
+                            text: "已在独立 Git Worktree 分支 `\(wt.branchName)` 中启动隔离线程（基于 `\(wt.baseBranch)`），主工作区不会受到任何影响。"
+                        )
+                    ]
+                )
+                conversations.insert(conv, at: 0)
+                selectedConversationId = conv.id
+                selectedSection = .conversations
+                savePersistedState()
+                showToast("已创建隔离 Worktree 分支 \(wt.branchName)")
+                await refreshInspector()
+            case .failure(let err):
+                showToast(err.localizedDescription)
+            }
+        }
+    }
+
+    func forkConversationInWorktree(_ id: UUID) {
+        guard let source = conversations.first(where: { $0.id == id }) else { return }
+        let baseRepo = source.worktreeInfo?.sourceRepoPath ?? source.workingDirectory
+        showToast("正在为对话分叉独立 Git Worktree...")
+        Task {
+            let result = await cliService.createGitWorktree(from: baseRepo, label: source.title)
+            switch result {
+            case .success(let wt):
+                var forked = source
+                forked.id = UUID()
+                forked.cliConversationId = nil
+                forked.title = "\(source.title) (Worktree)"
+                forked.workingDirectory = wt.worktreePath
+                forked.worktreeInfo = wt
+                forked.updatedAt = Date()
+                forked.messages.append(ChatMessage(
+                    role: .system,
+                    text: "已分叉到隔离 Git Worktree：`\(wt.branchName)`（路径：`\(wt.worktreePath)`）。"
+                ))
+                conversations.insert(forked, at: 0)
+                selectedConversationId = forked.id
+                selectedSection = .conversations
+                savePersistedState()
+                showToast("已分叉到 Worktree \(wt.branchName)")
+                await refreshInspector()
+            case .failure(let err):
+                showToast(err.localizedDescription)
+            }
+        }
+    }
+
+    func mergeActiveWorktree() {
+        guard let conv = activeConversation, let wt = conv.worktreeInfo else { return }
+        Task {
+            let res = await cliService.mergeGitWorktree(wt)
+            if res.exitCode == 0 {
+                showToast("已合并分支 \(wt.branchName) 到主仓库")
+            } else {
+                showToast("合并失败：\(res.stderr.isEmpty ? res.stdout : res.stderr)")
+            }
+            await refreshInspector()
+        }
+    }
+
+    func discardActiveWorktree() {
+        guard let idx = activeConversationIndex, let wt = conversations[idx].worktreeInfo else { return }
+        Task {
+            let res = await cliService.removeGitWorktree(wt)
+            if res.exitCode == 0 {
+                conversations[idx].workingDirectory = wt.sourceRepoPath
+                conversations[idx].worktreeInfo = nil
+                savePersistedState()
+                showToast("已移除并清理 Worktree 分支 \(wt.branchName)")
+            } else {
+                showToast("清理失败：\(res.stderr)")
+            }
+            await refreshInspector()
+        }
+    }
+
+    func addReviewComment(_ comment: ReviewComment) {
+        guard let idx = activeConversationIndex else { return }
+        conversations[idx].pendingComments.append(comment)
+        savePersistedState()
+        showToast("已添加批注（共 \(conversations[idx].pendingComments.count) 条待发送）")
+    }
+
+    func removeReviewComment(_ commentId: UUID) {
+        guard let idx = activeConversationIndex else { return }
+        conversations[idx].pendingComments.removeAll { $0.id == commentId }
+        savePersistedState()
+    }
+
+    func submitAllReviewCommentsToAgent() {
+        guard let idx = activeConversationIndex else { return }
+        let comments = conversations[idx].pendingComments
+        guard !comments.isEmpty else { return }
+
+        var lines: [String] = ["请根据以下审阅批注逐条修改并验证：\n"]
+        for (i, c) in comments.enumerated() {
+            let loc = c.lineNumber != nil ? "\(c.targetPath):L\(c.lineNumber!)" : c.targetPath
+            lines.append("\(i + 1). [\(c.targetKind.rawValue)] `\(loc)`")
+            if !c.quotedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                lines.append("   > \(c.quotedText.trimmingCharacters(in: .whitespacesAndNewlines))")
+            }
+            lines.append("   批注意见：\(c.commentText)\n")
+        }
+        conversations[idx].pendingComments.removeAll()
+        savePersistedState()
+        sendMessage(text: lines.joined(separator: "\n"), attachments: [])
+    }
+
+    func quoteFromBrowserToComposer(url: String, selection: String) {
+        let trimmed = selection.trimmingCharacters(in: .whitespacesAndNewlines)
+        let block = trimmed.isEmpty
+            ? "参考页面 \(url)：\n"
+            : "引用自页面 \(url)：\n> \(trimmed.replacingOccurrences(of: "\n", with: "\n> "))\n\n"
+        composerInjectedText = block
+        showToast("已将网页内容引用至输入框")
+    }
+
+    func attachScreenshotToComposer(_ attachment: AttachmentItem) {
+        composerInjectedAttachments.append(attachment)
+        showToast("已截取浏览器画面并附入对话框")
     }
 
     // MARK: - Conversations Management
@@ -582,6 +767,9 @@ final class AppState: ObservableObject {
         } else {
             conversations[idx].messages[last].toolCalls.append(item)
         }
+        if item.isFileMutation {
+            recordEditedFiles(conversationIdx: idx, messageIdx: last, locations: item.locations, title: item.title)
+        }
     }
 
     private func updateToolCall(
@@ -611,6 +799,22 @@ final class AppState: ObservableObject {
         }
         if let locs = locations, !locs.isEmpty {
             conversations[idx].messages[last].toolCalls[tIdx].locations = locs
+            if conversations[idx].messages[last].toolCalls[tIdx].isFileMutation {
+                recordEditedFiles(conversationIdx: idx, messageIdx: last, locations: locs, title: conversations[idx].messages[last].toolCalls[tIdx].title)
+            }
+        }
+    }
+
+    private func recordEditedFiles(conversationIdx: Int, messageIdx: Int, locations: [String], title: String) {
+        for loc in locations {
+            let pathOnly = loc.components(separatedBy: ":").first ?? loc
+            guard !pathOnly.isEmpty else { continue }
+            if !conversations[conversationIdx].messages[messageIdx].editedFiles.contains(pathOnly) {
+                conversations[conversationIdx].messages[messageIdx].editedFiles.append(pathOnly)
+            }
+            if !conversations[conversationIdx].editedFiles.contains(pathOnly) {
+                conversations[conversationIdx].editedFiles.append(pathOnly)
+            }
         }
     }
 

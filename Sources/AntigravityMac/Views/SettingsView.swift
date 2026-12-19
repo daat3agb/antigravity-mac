@@ -145,7 +145,29 @@ struct SettingsView: View {
                     Toggle("自动跳过全部权限确认 (--dangerously-skip-permissions，慎用)", isOn: $appState.preferences.dangerouslySkipPermissions)
                 }
 
-                settingsSection("外观与交互") {
+                settingsSection("界面布局与外观（Antigravity 2.0）") {
+                    settingsRow("界面布局模式 (Interface Layout)") {
+                        Picker("", selection: Binding(
+                            get: { appState.preferences.layoutMode },
+                            set: { appState.setLayoutMode($0) }
+                        )) {
+                            ForEach(InterfaceLayoutMode.allCases) { mode in
+                                Text(mode.displayName).tag(mode)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 260)
+                    }
+                    Text(appState.preferences.layoutMode.description)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.secondary)
+
+                    settingsRow("实时浏览器默认地址") {
+                        TextField("http://localhost:3000", text: $appState.preferences.defaultBrowserURL)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 260)
+                    }
+
                     settingsRow("界面主题") {
                         Picker("", selection: $appState.preferences.appearance) {
                             Text("跟随系统").tag("system")

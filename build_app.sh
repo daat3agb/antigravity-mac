@@ -32,11 +32,13 @@ SWIFT_FILES=(
     "$PROJECT_DIR/Sources/AntigravityMac/Services/ACPClient.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Services/StreamJSONRunner.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Services/AgyCLIService.swift"
+    "$PROJECT_DIR/Sources/AntigravityMac/Services/VoiceTranscriptionService.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/State/AppState.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/Components/MarkdownContentView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/Components/NativeHelpers.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/SidebarView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/ChatCanvasView.swift"
+    "$PROJECT_DIR/Sources/AntigravityMac/Views/LiveBrowserPanelView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/InspectorPaneView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/ProjectsView.swift"
     "$PROJECT_DIR/Sources/AntigravityMac/Views/ScheduledTasksView.swift"
@@ -57,6 +59,8 @@ TMPDIR=/tmp CLANG_MODULE_CACHE_PATH="$MODULE_CACHE" swiftc \
     -framework WebKit \
     -framework UniformTypeIdentifiers \
     -framework UserNotifications \
+    -framework AVFoundation \
+    -framework Speech \
     -o "$BIN_PATH" \
     "${SWIFT_FILES[@]}"
 
@@ -252,11 +256,15 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>2.0.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSMinimumSystemVersion</key>
     <string>12.0</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Antigravity 需要访问麦克风以支持实时语音听写输入提示词。</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Antigravity 需要使用 macOS 语音识别将你的语音实时转写为文本提示词。</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key>

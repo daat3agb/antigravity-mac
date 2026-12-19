@@ -3,7 +3,7 @@ set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="Antigravity"
-VERSION="1.0.0"
+VERSION="2.0.0"
 ARCH="$(uname -m)"
 DIST_DIR="$PROJECT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
@@ -112,7 +112,7 @@ let titleAttrs: [NSAttributedString.Key: Any] = [
     .font: NSFont.systemFont(ofSize: 21, weight: .bold),
     .foregroundColor: NSColor(calibratedRed: 0.12, green: 0.16, blue: 0.28, alpha: 1.0)
 ]
-let titleStr = NSAttributedString(string: "Antigravity for macOS 12", attributes: titleAttrs)
+let titleStr = NSAttributedString(string: "Antigravity 2.0 for macOS 12", attributes: titleAttrs)
 let titleSize = titleStr.size()
 titleStr.draw(at: NSPoint(x: (CGFloat(width) - titleSize.width) / 2.0, y: CGFloat(height) - 58))
 

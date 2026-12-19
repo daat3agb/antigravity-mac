@@ -454,7 +454,7 @@ final class AgyCLIService {
         try data.write(to: URL(fileURLWithPath: settingsFilePath))
     }
 
-    // MARK: - Git & Artifacts
+    // MARK: - Git, Worktrees, Three-Way Diff & Artifacts
 
     func fetchGitStatus(in workspace: String) async -> (isGitRepo: Bool, branch: String, changes: [GitFileChange]) {
         let branchRes = await ShellRunner.run(executable: "/usr/bin/git", arguments: ["rev-parse", "--abbrev-ref", "HEAD"], workingDirectory: workspace, timeoutSeconds: 8)
@@ -472,7 +472,92 @@ final class AgyCLIService {
         return (true, branch, changes)
     }
 
-    func fetchGitDiff(in workspace: String, filePath: String) async -> String {
+    func fetchGitChanges(
+        in workspace: String,
+        mode: DiffFilterMode,
+        agentEditedFiles: [String],
+        baseBranch: String? = nil
+    ) async -> (isGitRepo: Bool, branch: String, changes: [GitFileChange]) {
+        let base = await fetchGitStatus(in: workspace)
+        guard base.isGitRepo else {
+            if mode == .agentEdits && !agentEditedFiles.isEmpty {
+                let mapped = agentEditedFiles.map { GitFileChange(status: "E", path: $0) }
+                return (false, "", mapped)
+            }
+            return base
+        }
+
+        switch mode {
+        case .uncommitted:
+            return base
+
+        case .branch:
+            let targetBase = await detectDefaultBaseBranch(in: workspace, preferred: baseBranch)
+            let res = await ShellRunner.run(
+                executable: "/usr/bin/git",
+                arguments: ["diff", "--name-status", "\(targetBase)...HEAD"],
+                workingDirectory: workspace,
+                timeoutSeconds: 10
+            )
+            var list: [GitFileChange] = []
+            if res.exitCode == 0 {
+                for line in res.stdout.components(separatedBy: .newlines) where !line.isEmpty {
+                    let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
+                    if parts.count == 2 {
+                        list.append(GitFileChange(status: parts[0], path: parts[1]))
+                    }
+                }
+            }
+            // Merge any uncommitted changes too
+            for c in base.changes where !list.contains(where: { $0.path == c.path }) {
+                list.append(c)
+            }
+            return (true, base.branch, list)
+
+        case .agentEdits:
+            let normalizedPrefix = workspace.hasSuffix("/") ? workspace : workspace + "/"
+            var unique: [String] = []
+            for raw in agentEditedFiles {
+                var rel = raw
+                if rel.hasPrefix(normalizedPrefix) {
+                    rel = String(rel.dropFirst(normalizedPrefix.count))
+                }
+                if let colon = rel.firstIndex(of: ":") {
+                    rel = String(rel[..<colon])
+                }
+                if !rel.isEmpty && !unique.contains(rel) {
+                    unique.append(rel)
+                }
+            }
+            let mapped = unique.map { rel -> GitFileChange in
+                if let existing = base.changes.first(where: { $0.path == rel }) {
+                    return existing
+                }
+                return GitFileChange(status: "E", path: rel)
+            }
+            return (true, base.branch, mapped)
+        }
+    }
+
+    func fetchGitDiff(
+        in workspace: String,
+        filePath: String,
+        mode: DiffFilterMode = .uncommitted,
+        baseBranch: String? = nil
+    ) async -> String {
+        if mode == .branch {
+            let targetBase = await detectDefaultBaseBranch(in: workspace, preferred: baseBranch)
+            let branchDiff = await ShellRunner.run(
+                executable: "/usr/bin/git",
+                arguments: ["diff", "\(targetBase)...HEAD", "--", filePath],
+                workingDirectory: workspace,
+                timeoutSeconds: 10
+            )
+            if !branchDiff.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return branchDiff.stdout
+            }
+        }
+
         let res = await ShellRunner.run(executable: "/usr/bin/git", arguments: ["diff", "--", filePath], workingDirectory: workspace, timeoutSeconds: 10)
         if !res.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return res.stdout
@@ -481,12 +566,97 @@ final class AgyCLIService {
         if !staged.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return staged.stdout
         }
-        // For untracked files, preview file content
-        let fullPath = "\(workspace)/\(filePath)"
+        let fullPath = filePath.hasPrefix("/") ? filePath : "\(workspace)/\(filePath)"
         if let content = try? String(contentsOfFile: fullPath, encoding: .utf8) {
-            return "+++ \(filePath) (新增/未跟踪文件)\n" + content.prefix(8000)
+            return "+++ \(filePath) (新增/当前文件内容)\n" + content.prefix(12000)
         }
         return "（无差异内容）"
+    }
+
+    private func detectDefaultBaseBranch(in workspace: String, preferred: String?) async -> String {
+        if let p = preferred, !p.isEmpty { return p }
+        for candidate in ["origin/main", "main", "origin/master", "master"] {
+            let check = await ShellRunner.run(
+                executable: "/usr/bin/git",
+                arguments: ["rev-parse", "--verify", candidate],
+                workingDirectory: workspace,
+                timeoutSeconds: 5
+            )
+            if check.exitCode == 0 {
+                return candidate
+            }
+        }
+        return "HEAD~1"
+    }
+
+    func createGitWorktree(from repoPath: String, label: String) async -> Result<GitWorktreeInfo, Error> {
+        let topRes = await ShellRunner.run(executable: "/usr/bin/git", arguments: ["rev-parse", "--show-toplevel"], workingDirectory: repoPath, timeoutSeconds: 8)
+        guard topRes.exitCode == 0 else {
+            return .failure(NSError(domain: "Worktree", code: -1, userInfo: [NSLocalizedDescriptionKey: "当前项目目录不是 Git 仓库，无法创建 Worktree"]))
+        }
+        let rootRepo = topRes.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        let curBranchRes = await ShellRunner.run(executable: "/usr/bin/git", arguments: ["rev-parse", "--abbrev-ref", "HEAD"], workingDirectory: rootRepo, timeoutSeconds: 8)
+        let baseBranch = curBranchRes.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let slug = label.lowercased()
+            .replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        let suffix = String(UUID().uuidString.prefix(6)).lowercased()
+        let branchName = "agy/\(slug.isEmpty ? "thread" : String(slug.prefix(18)))-\(suffix)"
+
+        let worktreesRoot = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".antigravity-worktrees", isDirectory: true)
+            .appendingPathComponent(URL(fileURLWithPath: rootRepo).lastPathComponent, isDirectory: true)
+        try? FileManager.default.createDirectory(at: worktreesRoot, withIntermediateDirectories: true)
+        let targetPath = worktreesRoot.appendingPathComponent(branchName.replacingOccurrences(of: "/", with: "-")).path
+
+        let addRes = await ShellRunner.run(
+            executable: "/usr/bin/git",
+            arguments: ["worktree", "add", "-b", branchName, targetPath],
+            workingDirectory: rootRepo,
+            timeoutSeconds: 20
+        )
+        guard addRes.exitCode == 0 else {
+            return .failure(NSError(domain: "Worktree", code: Int(addRes.exitCode), userInfo: [NSLocalizedDescriptionKey: addRes.stderr.isEmpty ? "创建 Worktree 失败" : addRes.stderr]))
+        }
+
+        return .success(GitWorktreeInfo(
+            sourceRepoPath: rootRepo,
+            worktreePath: targetPath,
+            branchName: branchName,
+            baseBranch: baseBranch.isEmpty ? "main" : baseBranch
+        ))
+    }
+
+    func removeGitWorktree(_ info: GitWorktreeInfo) async -> CommandResult {
+        let rm = await ShellRunner.run(
+            executable: "/usr/bin/git",
+            arguments: ["worktree", "remove", "--force", info.worktreePath],
+            workingDirectory: info.sourceRepoPath,
+            timeoutSeconds: 15
+        )
+        _ = await ShellRunner.run(
+            executable: "/usr/bin/git",
+            arguments: ["branch", "-D", info.branchName],
+            workingDirectory: info.sourceRepoPath,
+            timeoutSeconds: 10
+        )
+        return rm
+    }
+
+    func mergeGitWorktree(_ info: GitWorktreeInfo) async -> CommandResult {
+        // Auto-commit any uncommitted changes inside worktree first so nothing is lost
+        let status = await ShellRunner.run(executable: "/usr/bin/git", arguments: ["status", "--porcelain"], workingDirectory: info.worktreePath, timeoutSeconds: 8)
+        if !status.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            _ = await ShellRunner.run(executable: "/usr/bin/git", arguments: ["add", "-A"], workingDirectory: info.worktreePath, timeoutSeconds: 10)
+            _ = await ShellRunner.run(executable: "/usr/bin/git", arguments: ["commit", "-m", "Antigravity worktree changes (\(info.branchName))"], workingDirectory: info.worktreePath, timeoutSeconds: 15)
+        }
+        return await ShellRunner.run(
+            executable: "/usr/bin/git",
+            arguments: ["merge", "--no-ff", info.branchName, "-m", "Merge Antigravity thread \(info.branchName)"],
+            workingDirectory: info.sourceRepoPath,
+            timeoutSeconds: 20
+        )
     }
 
     func listArtifacts(conversationId: String?) -> [ArtifactFileItem] {
@@ -511,7 +681,12 @@ final class AgyCLIService {
             }
             if items.count >= 60 { break }
         }
-        return items.sorted { $0.modifiedAt > $1.modifiedAt }
+        // Prioritize walkthrough.md and plan docs first, like Antigravity 2.0
+        return items.sorted { a, b in
+            if a.isWalkthrough != b.isWalkthrough { return a.isWalkthrough }
+            if a.isPlan != b.isPlan { return a.isPlan }
+            return a.modifiedAt > b.modifiedAt
+        }
     }
 
     func listWorkspaceFiles(in workspace: String, query: String, limit: Int = 25) -> [String] {

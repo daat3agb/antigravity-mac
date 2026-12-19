@@ -1,7 +1,44 @@
 import Foundation
 import SwiftUI
 
-// MARK: - Navigation
+// MARK: - Navigation & Antigravity 2.0 Layout Modes
+
+enum InterfaceLayoutMode: String, CaseIterable, Identifiable, Codable {
+    case softwareEngineering = "software-engineering"
+    case knowledgeWork = "knowledge-work"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .softwareEngineering: return "软件工程 (Software Engineering)"
+        case .knowledgeWork: return "知识工作 (Knowledge Work)"
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .softwareEngineering: return "研发模式"
+        case .knowledgeWork: return "文档模式"
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .softwareEngineering:
+            return "完整展示 Git Worktree、三态代码审查 Diff、集成终端、Subagent 卡片与深度配置。"
+        case .knowledgeWork:
+            return "隐藏 Git、Diff 与终端等研发控件，聚焦对话、实时浏览器预览与 Walkthrough 产物。"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .softwareEngineering: return "chevron.left.forwardslash.chevron.right"
+        case .knowledgeWork: return "doc.text.image"
+        }
+    }
+}
 
 enum SidebarSection: String, CaseIterable, Identifiable {
     case conversations = "对话"
@@ -28,19 +65,44 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 }
 
 enum InspectorTab: String, CaseIterable, Identifiable {
-    case activity = "活动与计划"
-    case filesChanged = "文件变更"
+    case reviewChanges = "审查变更"
+    case liveBrowser = "实时浏览器"
     case artifacts = "产物"
+    case activity = "活动与多代理"
     case terminal = "终端与日志"
 
     var id: String { rawValue }
 
     var icon: String {
         switch self {
-        case .activity: return "list.bullet.rectangle"
-        case .filesChanged: return "doc.badge.gearshape"
+        case .reviewChanges: return "doc.badge.gearshape"
+        case .liveBrowser: return "safari"
         case .artifacts: return "doc.richtext"
+        case .activity: return "list.bullet.rectangle"
         case .terminal: return "terminal"
+        }
+    }
+
+    var isEngineeringOnly: Bool {
+        switch self {
+        case .reviewChanges, .terminal: return true
+        case .liveBrowser, .artifacts, .activity: return false
+        }
+    }
+}
+
+enum DiffFilterMode: String, CaseIterable, Identifiable {
+    case uncommitted = "Uncommitted"
+    case branch = "Branch"
+    case agentEdits = "Agent Edits"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .uncommitted: return "未提交 (Uncommitted)"
+        case .branch: return "分支变更 (Branch)"
+        case .agentEdits: return "本线程改动 (Agent Edits)"
         }
     }
 }
@@ -112,7 +174,7 @@ enum ReasoningEffort: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-// MARK: - Projects
+// MARK: - Projects & Worktrees
 
 struct WorkspaceProject: Identifiable, Codable, Hashable {
     var id: UUID = UUID()
@@ -133,7 +195,14 @@ struct WorkspaceProject: Identifiable, Codable, Hashable {
     }
 }
 
-// MARK: - Conversations & Messages
+struct GitWorktreeInfo: Codable, Hashable {
+    var sourceRepoPath: String
+    var worktreePath: String
+    var branchName: String
+    var baseBranch: String
+}
+
+// MARK: - Conversations, Messages, Review Comments
 
 enum ConversationRunState: String, Codable {
     case idle
@@ -182,7 +251,7 @@ enum ToolCallStatus: String, Codable {
 struct ToolCallItem: Identifiable, Codable, Hashable {
     var id: String
     var title: String
-    var kind: String // read, edit, execute, search, fetch, think, other
+    var kind: String // read, edit, execute, search, fetch, subagent, swarm, other
     var status: ToolCallStatus = .inProgress
     var inputSummary: String = ""
     var output: String = ""
@@ -190,7 +259,19 @@ struct ToolCallItem: Identifiable, Codable, Hashable {
     var startedAt: Date = Date()
     var finishedAt: Date?
 
+    var isSubagentOrSwarm: Bool {
+        let lower = (title + " " + kind).lowercased()
+        return lower.contains("subagent") || lower.contains("swarm") || lower.contains("workflow") || kind == "subagent"
+    }
+
+    var isFileMutation: Bool {
+        let k = kind.lowercased()
+        let t = title.lowercased()
+        return k == "edit" || k == "write" || t.contains("edit_file") || t.contains("write_file") || t.contains("modify") || t.contains("create file")
+    }
+
     var kindIcon: String {
+        if isSubagentOrSwarm { return "person.3.sequence.fill" }
         switch kind.lowercased() {
         case "read": return "doc.text"
         case "edit", "write": return "pencil"
@@ -226,6 +307,23 @@ struct PermissionRequest: Identifiable, Hashable {
     var createdAt: Date = Date()
 }
 
+/// Google Docs-style inline review comment attached to a diff line or artifact excerpt.
+struct ReviewComment: Identifiable, Codable, Hashable {
+    enum TargetKind: String, Codable {
+        case diffLine = "代码 Diff"
+        case artifact = "产物文档"
+        case browserQuote = "网页引用"
+    }
+
+    var id: UUID = UUID()
+    var targetKind: TargetKind
+    var targetPath: String // file path, artifact name, or URL
+    var lineNumber: Int?
+    var quotedText: String
+    var commentText: String
+    var createdAt: Date = Date()
+}
+
 struct ChatMessage: Identifiable, Codable, Hashable {
     enum Role: String, Codable {
         case user
@@ -238,6 +336,7 @@ struct ChatMessage: Identifiable, Codable, Hashable {
     var text: String = ""
     var thinking: String = ""
     var toolCalls: [ToolCallItem] = []
+    var editedFiles: [String] = []
     var attachments: [AttachmentItem] = []
     var timestamp: Date = Date()
     var isStreaming: Bool = false
@@ -247,10 +346,11 @@ struct ChatMessage: Identifiable, Codable, Hashable {
 
 struct ConversationThread: Identifiable, Codable {
     var id: UUID = UUID()
-    var cliConversationId: String? // agy conversation / ACP session id
+    var cliConversationId: String?
     var title: String
     var projectId: UUID?
     var workingDirectory: String
+    var worktreeInfo: GitWorktreeInfo?
     var model: String
     var effort: ReasoningEffort
     var mode: AgentExecutionMode
@@ -260,6 +360,8 @@ struct ConversationThread: Identifiable, Codable {
     var archived: Bool = false
     var messages: [ChatMessage] = []
     var planEntries: [PlanEntry] = []
+    var editedFiles: [String] = []
+    var pendingComments: [ReviewComment] = []
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
 }
@@ -305,7 +407,7 @@ struct AgyPluginInfo: Identifiable, Hashable, Codable {
 struct LocalCustomizationFile: Identifiable, Hashable {
     var id: String { path }
     var name: String
-    var category: String // Skill, Rule, Hook, Agent
+    var category: String
     var path: String
     var preview: String
 }
@@ -313,7 +415,7 @@ struct LocalCustomizationFile: Identifiable, Hashable {
 struct UsageQuotaItem: Identifiable, Hashable {
     var id: String = UUID().uuidString
     var label: String
-    var usedPercent: Double? // 0...100
+    var usedPercent: Double?
     var detail: String
     var resetTime: String?
 }
@@ -359,7 +461,7 @@ struct ScheduledTaskItem: Identifiable, Codable {
 
 struct GitFileChange: Identifiable, Hashable {
     var id: String { "\(status)-\(path)" }
-    var status: String // M, A, D, ??, R
+    var status: String
     var path: String
 
     var statusLabel: String {
@@ -369,6 +471,7 @@ struct GitFileChange: Identifiable, Hashable {
         case "D": return "删除"
         case "??": return "未跟踪"
         case "R": return "重命名"
+        case "E": return "Agent"
         default: return status
         }
     }
@@ -378,6 +481,7 @@ struct GitFileChange: Identifiable, Hashable {
         case "M": return .orange
         case "A", "??": return .green
         case "D": return .red
+        case "E": return .purple
         default: return .blue
         }
     }
@@ -389,6 +493,14 @@ struct ArtifactFileItem: Identifiable, Hashable {
     var path: String
     var modifiedAt: Date
     var sizeBytes: Int64
+
+    var isWalkthrough: Bool {
+        name.lowercased().contains("walkthrough")
+    }
+
+    var isPlan: Bool {
+        name.lowercased().contains("plan") || name.lowercased().contains("task")
+    }
 }
 
 // MARK: - Slash Commands
@@ -400,12 +512,14 @@ struct SlashCommandInfo: Identifiable, Hashable {
     var category: String
 
     static let builtIn: [SlashCommandInfo] = [
+        .init(command: "/swarm", description: "启动多智能体团队在隔离 Worktree 中并行协作完成大型任务", category: "多代理"),
+        .init(command: "/teamwork", description: "多智能体自主协作完成复杂项目", category: "多代理"),
+        .init(command: "/browser", description: "启动内置浏览器对页面或 Web 应用进行实时交互验证", category: "验证"),
         .init(command: "/plan", description: "在修改代码前先制定结构化执行计划", category: "工作流"),
         .init(command: "/goal", description: "持续深入执行直到目标完全验证通过", category: "工作流"),
         .init(command: "/boost", description: "启用多视角深度思考与严格验证", category: "工作流"),
         .init(command: "/fast", description: "快速直接执行简单任务", category: "工作流"),
         .init(command: "/grill-me", description: "通过交互式提问帮你理清需求与设计决策", category: "工作流"),
-        .init(command: "/teamwork", description: "多智能体协作完成大型复杂项目", category: "工作流"),
         .init(command: "/compact", description: "压缩总结当前对话以释放上下文空间", category: "会话"),
         .init(command: "/clear", description: "清空当前对话并开启新上下文", category: "会话"),
         .init(command: "/context", description: "查看当前上下文窗口占用情况", category: "会话"),
@@ -422,6 +536,7 @@ struct SlashCommandInfo: Identifiable, Hashable {
 struct AppPreferences: Codable {
     var agyBinaryPath: String = ""
     var engineMode: EngineMode = .acp
+    var layoutMode: InterfaceLayoutMode = .softwareEngineering
     var defaultModel: String = ""
     var defaultEffort: ReasoningEffort = .high
     var defaultMode: AgentExecutionMode = .acceptEdits
@@ -430,7 +545,8 @@ struct AppPreferences: Codable {
     var sendWithReturn: Bool = true
     var notifyOnCompletion: Bool = true
     var hubPort: Int = 4400
-    var appearance: String = "system" // system, light, dark
+    var defaultBrowserURL: String = "http://localhost:3000"
+    var appearance: String = "system"
     var fontSize: Double = 13.5
 }
 

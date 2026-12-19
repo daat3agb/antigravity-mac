@@ -4,12 +4,18 @@ import UniformTypeIdentifiers
 
 struct ChatCanvasView: View {
     @EnvironmentObject var appState: AppState
+    @StateObject private var voiceService = VoiceTranscriptionService()
     @State private var draftText: String = ""
+    @State private var voiceBaseDraft: String = ""
     @State private var draftAttachments: [AttachmentItem] = []
     @State private var mentionFiles: [String] = []
     @State private var showSlashPopover: Bool = false
     @State private var showMentionPopover: Bool = false
     @State private var isDropTargeted: Bool = false
+
+    private var isEngineeringLayout: Bool {
+        appState.preferences.layoutMode == .softwareEngineering
+    }
 
     private var filteredSlashCommands: [SlashCommandInfo] {
         guard draftText.hasPrefix("/") else { return [] }
@@ -47,7 +53,6 @@ struct ChatCanvasView: View {
                     ScrollViewReader { proxy in
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 14) {
-                                // Live Plan Card if present
                                 if !conv.planEntries.isEmpty {
                                     PlanChecklistCard(entries: conv.planEntries)
                                 }
@@ -55,7 +60,11 @@ struct ChatCanvasView: View {
                                 ForEach(conv.messages) { msg in
                                     MessageBubbleView(
                                         message: msg,
-                                        fontSize: appState.preferences.fontSize
+                                        fontSize: appState.preferences.fontSize,
+                                        showCodeReviewAnchor: isEngineeringLayout,
+                                        onReviewChanges: {
+                                            appState.openReviewForCurrentConversation(mode: .agentEdits)
+                                        }
                                     )
                                     .id(msg.id)
                                 }
@@ -76,10 +85,47 @@ struct ChatCanvasView: View {
                 }
             }
 
+            // Queued Google Docs-style Review Comments Bar
+            if let conv = appState.activeConversation, !conv.pendingComments.isEmpty {
+                Divider()
+                HStack(spacing: 10) {
+                    Image(systemName: "text.bubble.fill")
+                        .foregroundColor(.orange)
+                    Text("有 \(conv.pendingComments.count) 条代码/产物审阅批注待发给 Agent")
+                        .font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    Button("一键发送批注修改") {
+                        appState.submitAllReviewCommentsToAgent()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .background(Color.orange.opacity(0.09))
+            }
+
             Divider()
             composerArea
         }
         .background(Color(NSColor.windowBackgroundColor))
+        .onChange(of: appState.composerInjectedText) { injected in
+            if let text = injected, !text.isEmpty {
+                draftText = draftText.isEmpty ? text : (draftText + "\n" + text)
+                appState.composerInjectedText = nil
+            }
+        }
+        .onChange(of: appState.composerInjectedAttachments) { injected in
+            if !injected.isEmpty {
+                draftAttachments.append(contentsOf: injected)
+                appState.composerInjectedAttachments.removeAll()
+            }
+        }
+        .onChange(of: voiceService.statusError) { err in
+            if let err = err {
+                appState.showToast(err)
+            }
+        }
         .onDrop(of: [UTType.fileURL], isTargeted: $isDropTargeted) { providers in
             handleFileDrop(providers)
         }
@@ -107,12 +153,36 @@ struct ChatCanvasView: View {
     // MARK: - Top Toolbar
 
     private var topToolbar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 9) {
             if let conv = appState.activeConversation {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(conv.title)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(conv.title)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .lineLimit(1)
+                        if isEngineeringLayout, let wt = conv.worktreeInfo {
+                            Menu {
+                                Button("合并到主分支 (\(wt.baseBranch))") { appState.mergeActiveWorktree() }
+                                Button("查看分支差异 (Branch Diff)") { appState.openReviewForCurrentConversation(mode: .branch) }
+                                Divider()
+                                Button("丢弃并清理此 Worktree") { appState.discardActiveWorktree() }
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "arrow.triangle.branch")
+                                    Text("Worktree: \(wt.branchName)")
+                                        .lineLimit(1)
+                                }
+                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                .foregroundColor(.purple)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.purple.opacity(0.12))
+                                .cornerRadius(5)
+                            }
+                            .menuStyle(.borderlessButton)
+                        }
+                    }
+
                     HStack(spacing: 5) {
                         Button(action: {
                             if let url = NativeFilePicker.chooseDirectory(title: "切换当前对话工作区目录") {
@@ -131,14 +201,11 @@ struct ChatCanvasView: View {
                         .buttonStyle(.plain)
                         .help("点击切换当前对话工作区目录")
 
-                        if appState.isGitRepo && !appState.gitBranch.isEmpty {
-                            Text("·")
-                                .foregroundColor(.secondary)
+                        if isEngineeringLayout && appState.isGitRepo && !appState.gitBranch.isEmpty && conv.worktreeInfo == nil {
+                            Text("·").foregroundColor(.secondary)
                             HStack(spacing: 2) {
-                                Image(systemName: "arrow.triangle.branch")
-                                    .font(.system(size: 9.5))
-                                Text(appState.gitBranch)
-                                    .font(.system(size: 10.5))
+                                Image(systemName: "arrow.triangle.branch").font(.system(size: 9.5))
+                                Text(appState.gitBranch).font(.system(size: 10.5))
                             }
                             .foregroundColor(.secondary)
                         }
@@ -158,7 +225,7 @@ struct ChatCanvasView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(maxWidth: 165)
+                .frame(maxWidth: 155)
                 .help("选择推理模型")
 
                 // Reasoning Effort Selector
@@ -171,7 +238,7 @@ struct ChatCanvasView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 115)
+                .frame(width: 110)
                 .help("思考深度 (effort)")
 
                 // Execution Mode Selector
@@ -184,19 +251,20 @@ struct ChatCanvasView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(width: 112)
+                .frame(width: 108)
                 .help("执行模式 (auto / accept-edits / plan)")
 
-                // Sandbox Toggle
-                Toggle(isOn: Binding(
-                    get: { conv.sandboxEnabled },
-                    set: { appState.updateActiveConversationSettings(sandbox: $0) }
-                )) {
-                    Image(systemName: conv.sandboxEnabled ? "lock.shield.fill" : "lock.open")
-                        .foregroundColor(conv.sandboxEnabled ? .green : .orange)
+                if isEngineeringLayout {
+                    Toggle(isOn: Binding(
+                        get: { conv.sandboxEnabled },
+                        set: { appState.updateActiveConversationSettings(sandbox: $0) }
+                    )) {
+                        Image(systemName: conv.sandboxEnabled ? "lock.shield.fill" : "lock.open")
+                            .foregroundColor(conv.sandboxEnabled ? .green : .orange)
+                    }
+                    .toggleStyle(.button)
+                    .help(conv.sandboxEnabled ? "终端沙箱已开启（点击关闭）" : "终端沙箱已关闭（点击开启）")
                 }
-                .toggleStyle(.button)
-                .help(conv.sandboxEnabled ? "终端沙箱已开启（点击关闭）" : "终端沙箱已关闭（点击开启）")
 
                 // Inspector Toggle
                 Button(action: { appState.showInspector.toggle() }) {
@@ -215,34 +283,47 @@ struct ChatCanvasView: View {
 
     private func emptyWelcomeView(for conv: ConversationThread) -> some View {
         ScrollView {
-            VStack(spacing: 20) {
-                Spacer(minLength: 40)
+            VStack(spacing: 18) {
+                Spacer(minLength: 32)
                 if let appIcon = NSApp.applicationIconImage {
                     Image(nsImage: appIcon)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .frame(width: 64, height: 64)
+                        .frame(width: 68, height: 68)
                 } else {
                     Image(systemName: "sparkles")
                         .font(.system(size: 42))
                         .foregroundColor(.accentColor)
                 }
-                VStack(spacing: 6) {
-                    Text("Antigravity for macOS 12")
+                VStack(spacing: 5) {
+                    Text("Antigravity 2.0 for macOS 12")
                         .font(.system(size: 22, weight: .bold))
-                    Text("当前工作区：\(conv.workingDirectory)")
-                        .font(.system(size: 12.5))
+                    Text("当前模式：\(appState.preferences.layoutMode.displayName) · 工作区：\(abbreviatedPath(conv.workingDirectory))")
+                        .font(.system(size: 12))
                         .foregroundColor(.secondary)
                 }
 
+                // Quick Launch Cards aligned with Antigravity 2.0 capabilities
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    quickPromptCard(icon: "map", title: "制定架构计划", prompt: "/plan 分析当前项目结构并给出优化建议")
-                    quickPromptCard(icon: "magnifyingglass", title: "代码审查与排错", prompt: "帮我检查当前工作区最近修改的代码是否存在潜在 Bug")
-                    quickPromptCard(icon: "terminal", title: "运行测试与构建", prompt: "帮我检查项目构建配置并运行现有测试")
-                    quickPromptCard(icon: "doc.text", title: "生成文档说明", prompt: "帮我梳理这个项目的核心模块并生成清晰的 README 文档")
+                    if isEngineeringLayout {
+                        quickPromptCard(icon: "person.3.sequence.fill", title: "多智能体协作 (/swarm)", prompt: "/swarm 并行规划、实现并验证这个项目的核心改进任务")
+                        quickPromptCard(icon: "safari", title: "浏览器实时验证 (/browser)", prompt: "/browser 启动本地开发服务并在浏览器中验证页面交互与视觉效果")
+                        quickPromptCard(icon: "map", title: "制定架构计划 (/plan)", prompt: "/plan 分析当前代码仓库结构并输出分步实施计划与 walkthrough")
+                        Button(action: {
+                            appState.createWorktreeConversation(title: "新功能实验")
+                        }) {
+                            quickCardBody(icon: "arrow.triangle.branch", title: "隔离 Git Worktree 线程", subtitle: "在独立分支中安全并行开发，不污染当前工作区")
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        quickPromptCard(icon: "doc.text.magnifyingglass", title: "深度调研与总结", prompt: "帮我系统调研这个主题，并输出结构化的 Markdown 报告与结论清单")
+                        quickPromptCard(icon: "safari", title: "网页内容核查 (/browser)", prompt: "/browser 帮我核查参考网页的最新信息并整理成要点")
+                        quickPromptCard(icon: "list.bullet.clipboard", title: "需求梳理 (/grill-me)", prompt: "/grill-me 通过问答帮我理清这个方案的目标、边界和执行步骤")
+                        quickPromptCard(icon: "sparkles", title: "文档润色与重构", prompt: "帮我审阅并重构这份文档的结构，让逻辑更清晰、重点更突出")
+                    }
                 }
-                .frame(maxWidth: 620)
-                Spacer(minLength: 40)
+                .frame(maxWidth: 640)
+                Spacer(minLength: 32)
             }
             .frame(maxWidth: .infinity)
             .padding(24)
@@ -250,35 +331,37 @@ struct ChatCanvasView: View {
     }
 
     private func quickPromptCard(icon: String, title: String, prompt: String) -> some View {
-        Button(action: {
-            draftText = prompt
-        }) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 16))
-                    .foregroundColor(.accentColor)
-                    .frame(width: 22)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.primary)
-                    Text(prompt)
-                        .font(.system(size: 11.5))
-                        .foregroundColor(.secondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer()
-            }
-            .padding(12)
-            .background(Color(NSColor.controlBackgroundColor))
-            .cornerRadius(10)
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
-            )
+        Button(action: { draftText = prompt }) {
+            quickCardBody(icon: icon, title: title, subtitle: prompt)
         }
         .buttonStyle(.plain)
+    }
+
+    private func quickCardBody(icon: String, title: String, subtitle: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 16))
+                .foregroundColor(.accentColor)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.primary)
+                Text(subtitle)
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            Spacer()
+        }
+        .padding(12)
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(10)
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
+        )
     }
 
     // MARK: - Composer Area
@@ -289,7 +372,7 @@ struct ChatCanvasView: View {
             if showSlashPopover && !filteredSlashCommands.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
-                        ForEach(filteredSlashCommands.prefix(8)) { cmd in
+                        ForEach(filteredSlashCommands.prefix(10)) { cmd in
                             Button(action: {
                                 draftText = cmd.command + " "
                                 showSlashPopover = false
@@ -319,7 +402,7 @@ struct ChatCanvasView: View {
                         }
                     }
                 }
-                .frame(maxHeight: 190)
+                .frame(maxHeight: 200)
                 .background(Color(NSColor.controlBackgroundColor))
                 .cornerRadius(8)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25), lineWidth: 1))
@@ -331,9 +414,7 @@ struct ChatCanvasView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(mentionFiles.prefix(10), id: \.self) { relPath in
-                            Button(action: {
-                                insertMention(relPath)
-                            }) {
+                            Button(action: { insertMention(relPath) }) {
                                 HStack(spacing: 6) {
                                     Image(systemName: "doc.text")
                                         .font(.system(size: 11))
@@ -370,9 +451,7 @@ struct ChatCanvasView: View {
                                 Text(att.name)
                                     .font(.system(size: 11.5))
                                     .lineLimit(1)
-                                Button(action: {
-                                    draftAttachments.removeAll { $0.id == att.id }
-                                }) {
+                                Button(action: { draftAttachments.removeAll { $0.id == att.id } }) {
                                     Image(systemName: "xmark.circle.fill")
                                         .font(.system(size: 11))
                                         .foregroundColor(.secondary)
@@ -393,9 +472,9 @@ struct ChatCanvasView: View {
             VStack(spacing: 6) {
                 ZStack(alignment: .topLeading) {
                     if draftText.isEmpty {
-                        Text("输入消息... 支持 / 斜杠命令、@ 引用工作区文件、拖拽或粘贴截图")
+                        Text(voiceService.isRecording ? "正在实时聆听并转写语音..." : "输入消息... 支持 / 斜杠命令、@ 文件提及、麦克风语音听写、拖拽或粘贴截图")
                             .font(.system(size: 13.5))
-                            .foregroundColor(.secondary.opacity(0.75))
+                            .foregroundColor(voiceService.isRecording ? .red.opacity(0.85) : .secondary.opacity(0.75))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 6)
                             .allowsHitTesting(false)
@@ -415,7 +494,7 @@ struct ChatCanvasView: View {
                     updateAutocompletePopovers(for: newVal)
                 }
 
-                HStack(spacing: 10) {
+                HStack(spacing: 9) {
                     Button(action: {
                         let urls = NativeFilePicker.chooseFiles()
                         for u in urls {
@@ -428,6 +507,37 @@ struct ChatCanvasView: View {
                     .buttonStyle(.borderless)
                     .help("添加图片或文件附件")
 
+                    // Live Voice Transcription Button (Antigravity 2.0)
+                    Button(action: {
+                        if !voiceService.isRecording {
+                            voiceBaseDraft = draftText
+                        }
+                        voiceService.toggleRecording { transcript in
+                            if voiceBaseDraft.isEmpty {
+                                draftText = transcript
+                            } else {
+                                draftText = voiceBaseDraft + " " + transcript
+                            }
+                        }
+                    }) {
+                        HStack(spacing: 3) {
+                            Image(systemName: voiceService.isRecording ? "mic.fill" : "mic")
+                                .font(.system(size: 13))
+                                .foregroundColor(voiceService.isRecording ? .white : .primary)
+                            if voiceService.isRecording {
+                                Text("聆听中")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundColor(.white)
+                            }
+                        }
+                        .padding(.horizontal, voiceService.isRecording ? 7 : 4)
+                        .padding(.vertical, 3)
+                        .background(voiceService.isRecording ? Color.red : Color.clear)
+                        .cornerRadius(6)
+                    }
+                    .buttonStyle(.plain)
+                    .help(voiceService.isRecording ? "停止实时语音听写" : "点击开始实时语音听写")
+
                     Button(action: {
                         if !draftText.hasPrefix("/") {
                             draftText = "/" + draftText
@@ -435,20 +545,20 @@ struct ChatCanvasView: View {
                         showSlashPopover = true
                     }) {
                         Text("/")
-                            .font(.system(size: 13, weight: .bold, design: .monospaced))
+                            .font(.system(size: 12.5, weight: .bold, design: .monospaced))
                             .frame(width: 20, height: 20)
                             .background(Color.primary.opacity(0.07))
                             .cornerRadius(4)
                     }
                     .buttonStyle(.plain)
-                    .help("插入斜杠命令")
+                    .help("插入斜杠命令 (/swarm, /browser, /plan...)")
 
                     Button(action: {
                         draftText += "@"
                         updateAutocompletePopovers(for: draftText)
                     }) {
                         Text("@")
-                            .font(.system(size: 13, weight: .bold, design: .monospaced))
+                            .font(.system(size: 12.5, weight: .bold, design: .monospaced))
                             .frame(width: 20, height: 20)
                             .background(Color.primary.opacity(0.07))
                             .cornerRadius(4)
@@ -456,10 +566,30 @@ struct ChatCanvasView: View {
                     .buttonStyle(.plain)
                     .help("提及工作区文件")
 
+                    if isEngineeringLayout {
+                        Button(action: {
+                            draftText = "/swarm " + draftText
+                        }) {
+                            HStack(spacing: 3) {
+                                Image(systemName: "person.3.sequence.fill")
+                                    .font(.system(size: 10))
+                                Text("Swarm")
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color.purple.opacity(0.11))
+                            .foregroundColor(.purple)
+                            .cornerRadius(5)
+                        }
+                        .buttonStyle(.plain)
+                        .help("启动多智能体 Swarm 协同任务")
+                    }
+
                     Spacer()
 
                     Text(appState.preferences.sendWithReturn ? "Enter 发送 · Shift+Enter 换行" : "⌘Enter 发送")
-                        .font(.system(size: 11))
+                        .font(.system(size: 10.5))
                         .foregroundColor(.secondary)
 
                     if appState.isCurrentConversationRunning {
@@ -501,7 +631,7 @@ struct ChatCanvasView: View {
             .cornerRadius(10)
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                    .stroke(voiceService.isRecording ? Color.red.opacity(0.7) : Color.secondary.opacity(0.25), lineWidth: 1)
             )
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -511,6 +641,9 @@ struct ChatCanvasView: View {
     // MARK: - Helpers
 
     private func submitDraft() {
+        if voiceService.isRecording {
+            voiceService.stopRecording()
+        }
         let text = draftText
         let atts = draftAttachments
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !atts.isEmpty else { return }
@@ -522,14 +655,12 @@ struct ChatCanvasView: View {
     }
 
     private func updateAutocompletePopovers(for text: String) {
-        // Slash command detection
         if text.hasPrefix("/") && !text.contains(" ") && !text.contains("\n") {
             showSlashPopover = true
         } else {
             showSlashPopover = false
         }
 
-        // @ Mention detection
         if let atRange = text.range(of: "@", options: .backwards) {
             let afterAt = String(text[atRange.upperBound...])
             if !afterAt.contains(" ") && !afterAt.contains("\n") && afterAt.count <= 40 {
@@ -581,11 +712,13 @@ struct ChatCanvasView: View {
     }
 }
 
-// MARK: - Message Bubble, Thinking, Tool Calls, Plan, Permissions
+// MARK: - Message Bubble, Subagent/Tool Cards, Review Anchor, Plan, Permissions
 
 struct MessageBubbleView: View {
     let message: ChatMessage
     let fontSize: Double
+    var showCodeReviewAnchor: Bool = true
+    var onReviewChanges: (() -> Void)? = nil
     @State private var expandThinking = false
 
     var body: some View {
@@ -663,7 +796,7 @@ struct MessageBubbleView: View {
                     .cornerRadius(8)
                 }
 
-                // Tool Calls Timeline
+                // Tool Calls & Subagent/Swarm Cards
                 if !message.toolCalls.isEmpty {
                     VStack(spacing: 6) {
                         ForEach(message.toolCalls) { tool in
@@ -679,6 +812,37 @@ struct MessageBubbleView: View {
                     Text("正在思考与连接 agy...")
                         .font(.system(size: 12.5))
                         .foregroundColor(.secondary)
+                }
+
+                // Antigravity 2.0 "X files changed · Review" Anchor Card
+                if showCodeReviewAnchor && message.role == .assistant && !message.editedFiles.isEmpty {
+                    HStack(spacing: 8) {
+                        Image(systemName: "doc.badge.gearshape.fill")
+                            .foregroundColor(.accentColor)
+                            .font(.system(size: 12))
+                        Text("\(message.editedFiles.count) 个文件已变更")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(message.editedFiles.prefix(2).map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: ", "))
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                        Spacer()
+                        Button(action: { onReviewChanges?() }) {
+                            HStack(spacing: 4) {
+                                Text("Review")
+                                Image(systemName: "arrow.right")
+                                    .font(.system(size: 10))
+                            }
+                            .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(Color.accentColor.opacity(0.07))
+                    .cornerRadius(8)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor.opacity(0.22), lineWidth: 1))
                 }
 
                 // Error box
@@ -752,9 +916,18 @@ struct ToolCallRowCard: View {
             Button(action: { expanded.toggle() }) {
                 HStack(spacing: 7) {
                     Image(systemName: tool.kindIcon)
-                        .font(.system(size: 11))
-                        .foregroundColor(.accentColor)
-                        .frame(width: 15)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(tool.isSubagentOrSwarm ? .purple : .accentColor)
+                        .frame(width: 16)
+                    if tool.isSubagentOrSwarm {
+                        Text("Subagent")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.purple)
+                            .cornerRadius(4)
+                    }
                     Text(tool.title)
                         .font(.system(size: 12, weight: .medium))
                         .lineLimit(1)
@@ -806,11 +979,11 @@ struct ToolCallRowCard: View {
                 .background(Color(NSColor.textBackgroundColor).opacity(0.6))
             }
         }
-        .background(Color.primary.opacity(0.035))
+        .background(tool.isSubagentOrSwarm ? Color.purple.opacity(0.06) : Color.primary.opacity(0.035))
         .cornerRadius(7)
         .overlay(
             RoundedRectangle(cornerRadius: 7)
-                .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
+                .stroke(tool.isSubagentOrSwarm ? Color.purple.opacity(0.28) : Color.secondary.opacity(0.18), lineWidth: 1)
         )
     }
 }

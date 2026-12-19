@@ -9,16 +9,36 @@ struct SidebarView: View {
 
     private var filteredConversations: [ConversationThread] {
         let list = appState.conversations.filter { !$0.archived }
-        let sorted = list.sorted { a, b in
-            if a.pinned != b.pinned { return a.pinned }
-            return a.updatedAt > b.updatedAt
-        }
+        let sorted = list.sorted { $0.updatedAt > $1.updatedAt }
         let q = appState.searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return sorted }
         return sorted.filter {
             $0.title.lowercased().contains(q)
                 || $0.workingDirectory.lowercased().contains(q)
+                || ($0.worktreeInfo?.branchName.lowercased().contains(q) ?? false)
                 || $0.messages.contains(where: { $0.text.lowercased().contains(q) })
+        }
+    }
+
+    private var waitingConversations: [ConversationThread] {
+        filteredConversations.filter { (appState.runStates[$0.id] ?? .idle) == .waitingPermission }
+    }
+
+    private var runningConversations: [ConversationThread] {
+        filteredConversations.filter { (appState.runStates[$0.id] ?? .idle) == .running }
+    }
+
+    private var pinnedConversations: [ConversationThread] {
+        filteredConversations.filter {
+            let st = appState.runStates[$0.id] ?? .idle
+            return st != .waitingPermission && st != .running && $0.pinned
+        }
+    }
+
+    private var recentConversations: [ConversationThread] {
+        filteredConversations.filter {
+            let st = appState.runStates[$0.id] ?? .idle
+            return st != .waitingPermission && st != .running && !$0.pinned
         }
     }
 
@@ -28,7 +48,7 @@ struct SidebarView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                // Header + New Conversation Button
+                // Header + New Thread Menu (Local or Git Worktree)
                 HStack(spacing: 8) {
                     if let appIcon = NSApp.applicationIconImage {
                         Image(nsImage: appIcon)
@@ -42,13 +62,38 @@ struct SidebarView: View {
                     }
                     Text("Antigravity")
                         .font(.system(size: 15, weight: .bold))
+                    Text("2.0")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.accentColor)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Color.accentColor.opacity(0.14))
+                        .cornerRadius(4)
                     Spacer()
-                    Button(action: { appState.createNewConversation() }) {
-                        Image(systemName: "square.and.pencil")
-                            .font(.system(size: 13.5))
+
+                    if appState.preferences.layoutMode == .softwareEngineering {
+                        Menu {
+                            Button(action: { appState.createNewConversation() }) {
+                                Label("新建本地线程 (Local)", systemImage: "square.and.pencil")
+                            }
+                            Button(action: { appState.createWorktreeConversation() }) {
+                                Label("新建隔离 Git Worktree 线程", systemImage: "arrow.triangle.branch")
+                            }
+                        } label: {
+                            Image(systemName: "square.and.pencil")
+                                .font(.system(size: 13.5))
+                        }
+                        .menuStyle(.borderlessButton)
+                        .frame(width: 26)
+                        .help("新建本地或隔离 Worktree 线程 (⌘N)")
+                    } else {
+                        Button(action: { appState.createNewConversation() }) {
+                            Image(systemName: "square.and.pencil")
+                                .font(.system(size: 13.5))
+                        }
+                        .buttonStyle(.borderless)
+                        .help("新建对话 (⌘N)")
                     }
-                    .buttonStyle(.borderless)
-                    .help("新建对话 (⌘N)")
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 12)
@@ -117,12 +162,12 @@ struct SidebarView: View {
 
                 Divider().padding(.horizontal, 10)
 
-                // Conversation Search + List
+                // Search Threads
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
-                    TextField("搜索对话...", text: $appState.searchText)
+                    TextField("搜索线程、分支或内容...", text: $appState.searchText)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
                     if !appState.searchText.isEmpty {
@@ -142,30 +187,34 @@ struct SidebarView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 6)
 
+                // Status-Grouped Parallel Threads (Antigravity 2.0 Agent Manager Style)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(filteredConversations) { conv in
-                            ConversationSidebarRow(
-                                conversation: conv,
-                                runState: appState.runStates[conv.id] ?? .idle,
-                                isSelected: appState.selectedSection == .conversations && appState.selectedConversationId == conv.id
-                            ) {
-                                appState.selectedConversationId = conv.id
-                                appState.selectedSection = .conversations
-                                Task { await appState.refreshInspector() }
+                        if !waitingConversations.isEmpty {
+                            sectionHeader("等待你审批", icon: "hand.raised.fill", color: .orange, count: waitingConversations.count)
+                            ForEach(waitingConversations) { conv in
+                                threadRow(conv)
                             }
-                            .contextMenu {
-                                Button(conv.pinned ? "取消置顶" : "置顶对话") {
-                                    appState.togglePinConversation(conv.id)
-                                }
-                                Button("重命名...") {
-                                    renameDraft = conv.title
-                                    renamingConversationId = conv.id
-                                }
-                                Divider()
-                                Button("删除对话") {
-                                    appState.deleteConversation(conv.id)
-                                }
+                        }
+
+                        if !runningConversations.isEmpty {
+                            sectionHeader("运行中", icon: "bolt.circle.fill", color: .blue, count: runningConversations.count)
+                            ForEach(runningConversations) { conv in
+                                threadRow(conv)
+                            }
+                        }
+
+                        if !pinnedConversations.isEmpty {
+                            sectionHeader("已置顶", icon: "pin.fill", color: .orange, count: pinnedConversations.count)
+                            ForEach(pinnedConversations) { conv in
+                                threadRow(conv)
+                            }
+                        }
+
+                        if !recentConversations.isEmpty {
+                            sectionHeader("最近线程", icon: "clock", color: .secondary, count: recentConversations.count)
+                            ForEach(recentConversations) { conv in
+                                threadRow(conv)
                             }
                         }
 
@@ -196,9 +245,7 @@ struct SidebarView: View {
                                     }
                                     .buttonStyle(.plain)
                                     .contextMenu {
-                                        Button("恢复此会话") {
-                                            appState.resumeCLIConversation(summary)
-                                        }
+                                        Button("恢复此会话") { appState.resumeCLIConversation(summary) }
                                         Button("压缩 (compact)") {
                                             Task {
                                                 let r = await appState.cliService.compactCLIConversation(agyBinary: appState.resolvedAgyBinary, id: summary.id)
@@ -230,26 +277,35 @@ struct SidebarView: View {
 
                 Divider()
 
-                // Footer Status
+                // Footer Status + Quick Layout Mode Switcher
                 HStack(spacing: 6) {
                     Circle()
                         .fill(FileManager.default.isExecutableFile(atPath: appState.resolvedAgyBinary) || appState.resolvedAgyBinary == "/usr/bin/env" ? Color.green : Color.red)
                         .frame(width: 7, height: 7)
-                    Text((appState.isUsingBundledCLI ? "内置 CLI · " : "") + (appState.preferences.engineMode == .acp ? "ACP" : "Stream-JSON"))
-                        .font(.system(size: 11))
+                    Text((appState.isUsingBundledCLI ? "内置 CLI · " : "") + (appState.preferences.engineMode == .acp ? "ACP" : "Stream"))
+                        .font(.system(size: 10.5))
                         .foregroundColor(.secondary)
+                        .lineLimit(1)
                     Spacer()
-                    if !appState.pendingPermissions.isEmpty {
-                        Text("\(appState.pendingPermissions.count) 待审批")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.orange)
-                            .cornerRadius(8)
+                    Button(action: {
+                        let next: InterfaceLayoutMode = appState.preferences.layoutMode == .softwareEngineering ? .knowledgeWork : .softwareEngineering
+                        appState.setLayoutMode(next)
+                    }) {
+                        HStack(spacing: 3) {
+                            Image(systemName: appState.preferences.layoutMode.icon)
+                                .font(.system(size: 9.5))
+                            Text(appState.preferences.layoutMode.shortName)
+                                .font(.system(size: 10.5, weight: .medium))
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.primary.opacity(0.07))
+                        .cornerRadius(5)
                     }
+                    .buttonStyle(.plain)
+                    .help("一键切换布局模式：软件工程 / 知识工作")
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 8)
             }
         }
@@ -278,8 +334,60 @@ struct SidebarView: View {
         }
     }
 
+    private func sectionHeader(_ title: String, icon: String, color: Color, count: Int) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 9.5))
+                .foregroundColor(color)
+            Text(title)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundColor(.secondary)
+            Spacer()
+            Text("\(count)")
+                .font(.system(size: 10))
+                .foregroundColor(.secondary.opacity(0.8))
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
+    }
+
+    private func threadRow(_ conv: ConversationThread) -> some View {
+        ConversationSidebarRow(
+            conversation: conv,
+            runState: appState.runStates[conv.id] ?? .idle,
+            isSelected: appState.selectedSection == .conversations && appState.selectedConversationId == conv.id,
+            showGitDetails: appState.preferences.layoutMode == .softwareEngineering
+        ) {
+            appState.selectedConversationId = conv.id
+            appState.selectedSection = .conversations
+            Task { await appState.refreshInspector() }
+        }
+        .contextMenu {
+            Button(conv.pinned ? "取消置顶" : "置顶线程") {
+                appState.togglePinConversation(conv.id)
+            }
+            Button("重命名...") {
+                renameDraft = conv.title
+                renamingConversationId = conv.id
+            }
+            if appState.preferences.layoutMode == .softwareEngineering {
+                Divider()
+                Button("在隔离 Git Worktree 中分叉") {
+                    appState.forkConversationInWorktree(conv.id)
+                }
+            }
+            Divider()
+            Button("删除线程") {
+                appState.deleteConversation(conv.id)
+            }
+        }
+    }
+
     private func badgeCount(for section: SidebarSection) -> Int {
         switch section {
+        case .conversations:
+            return appState.pendingPermissions.count
         case .scheduledTasks:
             return appState.scheduledTasks.filter { $0.enabled }.count
         case .webHub:
@@ -309,16 +417,16 @@ private struct SidebarNavRow: View {
                 Spacer()
                 if badge > 0 {
                     Text("\(badge)")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(.secondary)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(section == .conversations ? .white : .secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
-                        .background(Color.primary.opacity(0.08))
+                        .background(section == .conversations ? Color.orange : Color.primary.opacity(0.08))
                         .cornerRadius(6)
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.vertical, 5.5)
             .background(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
             .cornerRadius(6)
             .contentShape(Rectangle())
@@ -331,6 +439,7 @@ private struct ConversationSidebarRow: View {
     let conversation: ConversationThread
     let runState: ConversationRunState
     let isSelected: Bool
+    let showGitDetails: Bool
     let action: () -> Void
 
     var body: some View {
@@ -348,10 +457,29 @@ private struct ConversationSidebarRow: View {
                             .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
                             .lineLimit(1)
                     }
-                    Text(URL(fileURLWithPath: conversation.workingDirectory).lastPathComponent)
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        if showGitDetails, let wt = conversation.worktreeInfo {
+                            HStack(spacing: 2) {
+                                Image(systemName: "arrow.triangle.branch")
+                                    .font(.system(size: 8.5))
+                                Text(wt.branchName)
+                                    .font(.system(size: 9.5, design: .monospaced))
+                                    .lineLimit(1)
+                            }
+                            .foregroundColor(.purple)
+                        } else {
+                            Text(URL(fileURLWithPath: conversation.workingDirectory).lastPathComponent)
+                                .font(.system(size: 10.5))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+
+                        if !conversation.pendingComments.isEmpty {
+                            Text("\(conversation.pendingComments.count) 批注")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundColor(.orange)
+                        }
+                    }
                 }
                 Spacer()
             }

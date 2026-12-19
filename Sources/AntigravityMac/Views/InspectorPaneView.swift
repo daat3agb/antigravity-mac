@@ -8,22 +8,36 @@ struct InspectorPaneView: View {
     @State private var selectedArtifact: ArtifactFileItem?
     @State private var selectedArtifactText: String = ""
 
+    // Inline Review Comment Sheets
+    @State private var commentingDiffLine: (file: String, lineNumber: Int, lineText: String)?
+    @State private var commentDraft: String = ""
+    @State private var showArtifactCommentSheet: Bool = false
+    @State private var artifactQuoteDraft: String = ""
+    @State private var artifactCommentDraft: String = ""
+
+    private var visibleTabs: [InspectorTab] {
+        if appState.preferences.layoutMode == .knowledgeWork {
+            return InspectorTab.allCases.filter { !$0.isEngineeringOnly }
+        }
+        return InspectorTab.allCases
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            // Inspector Tab Bar
-            HStack(spacing: 4) {
-                ForEach(InspectorTab.allCases) { tab in
+            // Inspector Tab Bar (adapts dynamically to Software Engineering vs Knowledge Work)
+            HStack(spacing: 3) {
+                ForEach(visibleTabs) { tab in
                     Button(action: {
                         appState.selectedInspectorTab = tab
-                        if tab == .filesChanged || tab == .artifacts {
+                        if tab == .reviewChanges || tab == .artifacts {
                             Task { await appState.refreshInspector() }
                         }
                     }) {
                         VStack(spacing: 3) {
                             Image(systemName: tab.icon)
-                                .font(.system(size: 12))
+                                .font(.system(size: 11.5))
                             Text(tab.rawValue)
-                                .font(.system(size: 10))
+                                .font(.system(size: 9.5))
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity)
@@ -35,84 +49,155 @@ struct InspectorPaneView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(8)
+            .padding(7)
 
             Divider()
 
             Group {
                 switch appState.selectedInspectorTab {
-                case .activity:
-                    activityTab
-                case .filesChanged:
-                    filesChangedTab
+                case .reviewChanges:
+                    reviewChangesTab
+                case .liveBrowser:
+                    LiveBrowserPanelView()
                 case .artifacts:
                     artifactsTab
+                case .activity:
+                    activityTab
                 case .terminal:
                     terminalTab
                 }
             }
         }
         .background(Color(NSColor.controlBackgroundColor).opacity(0.45))
-    }
-
-    // MARK: - Tab 1: Activity & Plan
-
-    private var activityTab: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let conv = appState.activeConversation {
-                    if !conv.planEntries.isEmpty {
-                        PlanChecklistCard(entries: conv.planEntries)
-                    }
-
-                    let allTools = conv.messages.flatMap { $0.toolCalls }
+        .sheet(isPresented: Binding(
+            get: { commentingDiffLine != nil },
+            set: { if !$0 { commentingDiffLine = nil } }
+        )) {
+            if let target = commentingDiffLine {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("添加行内代码审阅批注").font(.headline)
+                    Text("\(target.file) · 第 \(target.lineNumber) 行")
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundColor(.secondary)
+                    Text(target.lineText)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(NSColor.textBackgroundColor))
+                        .cornerRadius(6)
+                    TextEditor(text: $commentDraft)
+                        .font(.system(size: 13))
+                        .frame(height: 85)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
                     HStack {
-                        Text("工具调用时间线 (\(allTools.count))")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.secondary)
                         Spacer()
-                    }
-
-                    if allTools.isEmpty {
-                        Text("本会话暂无工具调用记录。发送需要读写文件、搜索或执行命令的任务后，实时进度会显示在这里。")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .padding(.top, 4)
-                    } else {
-                        ForEach(allTools) { tool in
-                            ToolCallRowCard(tool: tool)
+                        Button("取消") { commentingDiffLine = nil }
+                        Button("添加批注") {
+                            let c = ReviewComment(
+                                targetKind: .diffLine,
+                                targetPath: target.file,
+                                lineNumber: target.lineNumber,
+                                quotedText: target.lineText,
+                                commentText: commentDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            )
+                            appState.addReviewComment(c)
+                            commentDraft = ""
+                            commentingDiffLine = nil
                         }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
+                .padding(18)
+                .frame(width: 440)
             }
-            .padding(12)
+        }
+        .sheet(isPresented: $showArtifactCommentSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("对产物文档添加批注（Google Docs 式反馈）").font(.headline)
+                if let art = selectedArtifact {
+                    Text(art.name)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+                TextField("引用的段落或关键词（可选）", text: $artifactQuoteDraft)
+                    .textFieldStyle(.roundedBorder)
+                TextEditor(text: $artifactCommentDraft)
+                    .font(.system(size: 13))
+                    .frame(height: 90)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
+                HStack {
+                    Spacer()
+                    Button("取消") { showArtifactCommentSheet = false }
+                    Button("添加批注") {
+                        let c = ReviewComment(
+                            targetKind: .artifact,
+                            targetPath: selectedArtifact?.name ?? "Artifact",
+                            lineNumber: nil,
+                            quotedText: artifactQuoteDraft,
+                            commentText: artifactCommentDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        )
+                        appState.addReviewComment(c)
+                        artifactQuoteDraft = ""
+                        artifactCommentDraft = ""
+                        showArtifactCommentSheet = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(artifactCommentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(18)
+            .frame(width: 440)
         }
     }
 
-    // MARK: - Tab 2: Files Changed (Git Diff)
+    // MARK: - Tab 1: Review Changes (3-Way Diff + Inline Comments)
 
-    private var filesChangedTab: some View {
+    private var reviewChangesTab: some View {
         VStack(spacing: 0) {
-            HStack {
-                if appState.isGitRepo {
-                    Label(appState.gitBranch, systemImage: "arrow.triangle.branch")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundColor(.secondary)
-                } else {
-                    Text("当前目录非 Git 仓库")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(.secondary)
+            // Three-Way Filter Bar (Uncommitted / Branch / Agent Edits)
+            HStack(spacing: 6) {
+                Picker("", selection: $appState.diffFilterMode) {
+                    ForEach(DiffFilterMode.allCases) { m in
+                        Text(m.displayName).tag(m)
+                    }
                 }
-                Spacer()
+                .labelsHidden()
+                .onChange(of: appState.diffFilterMode) { _ in
+                    Task { await appState.refreshInspector() }
+                }
+
                 Button(action: { Task { await appState.refreshInspector() } }) {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 11.5))
                 }
                 .buttonStyle(.borderless)
-                .help("刷新 Git 变更")
+                .help("刷新变更列表")
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+
+            // Worktree Quick Action Strip if active conversation uses a Worktree
+            if let wt = appState.activeConversation?.worktreeInfo {
+                Divider()
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.triangle.branch")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(.purple)
+                    Text(wt.branchName)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .lineLimit(1)
+                    Spacer()
+                    Button("合并回主分支") { appState.mergeActiveWorktree() }
+                        .controlSize(.mini)
+                        .buttonStyle(.borderedProminent)
+                    Button("清理") { appState.discardActiveWorktree() }
+                        .controlSize(.mini)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.purple.opacity(0.08))
+            }
 
             Divider()
 
@@ -122,7 +207,7 @@ struct InspectorPaneView: View {
                     Image(systemName: "checkmark.seal")
                         .font(.system(size: 26))
                         .foregroundColor(.secondary)
-                    Text(appState.isGitRepo ? "工作区干净，暂无未提交变更" : "切换至 Git 项目目录可实时查看代码 Diff")
+                    Text(emptyDiffHint)
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
@@ -137,7 +222,7 @@ struct InspectorPaneView: View {
                         }) {
                             HStack(spacing: 6) {
                                 Text(change.statusLabel)
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .font(.system(size: 9.5, weight: .semibold))
                                     .foregroundColor(.white)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
@@ -159,16 +244,21 @@ struct InspectorPaneView: View {
                             }
                         }
                     }
-                    .frame(minHeight: 120)
+                    .frame(minHeight: 110)
 
-                    // Diff Viewer
+                    // Interactive Diff Viewer (Click any line to add Google Docs-style inline comment!)
                     VStack(alignment: .leading, spacing: 0) {
                         HStack {
-                            Text(appState.selectedDiffFile ?? "点击上方文件查看 Diff")
+                            Text(appState.selectedDiffFile ?? "点击上方文件审查 Diff")
                                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
                             Spacer()
+                            if appState.selectedDiffFile != nil {
+                                Text("点击行首 + 添加批注")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(.secondary)
+                            }
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
@@ -177,16 +267,38 @@ struct InspectorPaneView: View {
                         Divider()
 
                         ScrollView([.horizontal, .vertical]) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                ForEach(Array(appState.selectedDiffContent.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
-                                    Text(line.isEmpty ? " " : line)
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundColor(diffLineColor(line))
-                                        .background(diffLineBackground(line))
-                                        .textSelection(.enabled)
+                            LazyVStack(alignment: .leading, spacing: 1) {
+                                let lines = appState.selectedDiffContent.components(separatedBy: "\n")
+                                ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
+                                    HStack(alignment: .top, spacing: 4) {
+                                        Button(action: {
+                                            if let file = appState.selectedDiffFile {
+                                                commentDraft = ""
+                                                commentingDiffLine = (file: file, lineNumber: idx + 1, lineText: line)
+                                            }
+                                        }) {
+                                            Image(systemName: "plus.bubble")
+                                                .font(.system(size: 9.5))
+                                                .foregroundColor(.accentColor.opacity(0.75))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("对此行添加审阅批注")
+
+                                        Text("\(idx + 1)")
+                                            .font(.system(size: 10, design: .monospaced))
+                                            .foregroundColor(.secondary.opacity(0.6))
+                                            .frame(width: 28, alignment: .trailing)
+
+                                        Text(line.isEmpty ? " " : line)
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .foregroundColor(diffLineColor(line))
+                                            .textSelection(.enabled)
+                                    }
+                                    .padding(.horizontal, 4)
+                                    .background(diffLineBackground(line))
                                 }
                             }
-                            .padding(8)
+                            .padding(6)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .background(Color(NSColor.textBackgroundColor))
@@ -194,7 +306,67 @@ struct InspectorPaneView: View {
                     .frame(minHeight: 160)
                 }
             }
+
+            // Inline Review Comments Drawer
+            if let comments = appState.activeConversation?.pendingComments, !comments.isEmpty {
+                Divider()
+                reviewCommentsDrawer(comments: comments)
+            }
         }
+    }
+
+    private var emptyDiffHint: String {
+        switch appState.diffFilterMode {
+        case .uncommitted:
+            return appState.isGitRepo ? "当前工作区干净，暂无未提交变更" : "当前目录非 Git 仓库"
+        case .branch:
+            return "当前分支相对主分支暂无提交差异"
+        case .agentEdits:
+            return "本线程尚未记录到 Agent 修改的文件"
+        }
+    }
+
+    private func reviewCommentsDrawer(comments: [ReviewComment]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("待发审阅批注 (\(comments.count))", systemImage: "text.bubble.fill")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(.orange)
+                Spacer()
+                Button("全部发给 Agent") {
+                    appState.submitAllReviewCommentsToAgent()
+                }
+                .controlSize(.mini)
+                .buttonStyle(.borderedProminent)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(comments) { c in
+                        HStack(alignment: .top, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(c.targetPath)\(c.lineNumber != nil ? ":L\(c.lineNumber!)" : "")")
+                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                                Text(c.commentText)
+                                    .font(.system(size: 11))
+                                    .lineLimit(2)
+                            }
+                            Spacer()
+                            Button(action: { appState.removeReviewComment(c.id) }) {
+                                Image(systemName: "xmark.circle").font(.system(size: 11)).foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(6)
+                        .background(Color(NSColor.textBackgroundColor))
+                        .cornerRadius(5)
+                    }
+                }
+            }
+            .frame(maxHeight: 110)
+        }
+        .padding(8)
+        .background(Color.orange.opacity(0.06))
     }
 
     private func diffLineColor(_ line: String) -> Color {
@@ -210,21 +382,28 @@ struct InspectorPaneView: View {
         return .clear
     }
 
-    // MARK: - Tab 3: Artifacts
+    // MARK: - Tab 3: Artifacts & Walkthrough + Comments
 
     private var artifactsTab: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("本地产物 (\(appState.artifacts.count))")
+                Text("Walkthrough 与产物 (\(appState.artifacts.count))")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(.secondary)
                 Spacer()
+                if selectedArtifact != nil {
+                    Button(action: { showArtifactCommentSheet = true }) {
+                        Label("批注", systemImage: "text.bubble")
+                            .font(.system(size: 11))
+                    }
+                    .controlSize(.small)
+                }
                 Button(action: { Task { await appState.refreshInspector() } }) {
                     Image(systemName: "arrow.clockwise").font(.system(size: 11.5))
                 }
                 .buttonStyle(.borderless)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .padding(.vertical, 8)
 
             Divider()
@@ -235,11 +414,13 @@ struct InspectorPaneView: View {
                     Image(systemName: "doc.richtext")
                         .font(.system(size: 26))
                         .foregroundColor(.secondary)
-                    Text("暂无会话产物文件")
+                    Text("暂无会话产物（Walkthrough / 计划文档 / 截图）")
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
                     Spacer()
                 }
+                .padding(16)
             } else {
                 VSplitView {
                     List(appState.artifacts) { item in
@@ -247,13 +428,30 @@ struct InspectorPaneView: View {
                             selectedArtifact = item
                             selectedArtifactText = (try? String(contentsOfFile: item.path, encoding: .utf8)) ?? "（无法预览此文件）"
                         }) {
-                            HStack {
-                                Image(systemName: item.name.hasSuffix(".png") ? "photo" : "doc.text")
-                                    .foregroundColor(.accentColor)
+                            HStack(spacing: 6) {
+                                Image(systemName: item.isWalkthrough ? "checkmark.seal.fill" : (item.name.hasSuffix(".png") ? "photo" : "doc.text"))
+                                    .foregroundColor(item.isWalkthrough ? .green : .accentColor)
                                 Text(item.name)
-                                    .font(.system(size: 11.5))
+                                    .font(.system(size: 11.5, weight: item.isWalkthrough ? .semibold : .regular))
                                     .lineLimit(1)
                                 Spacer()
+                                if item.isWalkthrough {
+                                    Text("Walkthrough")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundColor(.green)
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 1)
+                                        .background(Color.green.opacity(0.14))
+                                        .cornerRadius(3)
+                                } else if item.isPlan {
+                                    Text("Plan")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundColor(.blue)
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 1)
+                                        .background(Color.blue.opacity(0.14))
+                                        .cornerRadius(3)
+                                }
                             }
                             .contentShape(Rectangle())
                         }
@@ -278,7 +476,7 @@ struct InspectorPaneView: View {
                                     .padding(10)
                             }
                         } else {
-                            Text("点击上方产物查看预览")
+                            Text("点击上方 Walkthrough 或产物文件预览，可点击右上角「批注」直接向 Agent 提出修改意见。")
                                 .font(.system(size: 12))
                                 .foregroundColor(.secondary)
                                 .padding(16)
@@ -287,10 +485,80 @@ struct InspectorPaneView: View {
                     .frame(minHeight: 160)
                 }
             }
+
+            if let comments = appState.activeConversation?.pendingComments, !comments.isEmpty {
+                Divider()
+                reviewCommentsDrawer(comments: comments)
+            }
         }
     }
 
-    // MARK: - Tab 4: Terminal & Protocol Logs
+    // MARK: - Tab 4: Activity, Plan, Subagents & Telemetry
+
+    private var activityTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if let conv = appState.activeConversation {
+                    // Telemetry / Context Summary Card (Sidecar-style)
+                    HStack(spacing: 10) {
+                        telemetryPill(title: "对话轮次", value: "\(conv.messages.filter { $0.role == .user }.count)")
+                        telemetryPill(title: "已编辑文件", value: "\(conv.editedFiles.count)")
+                        telemetryPill(title: "工具调用", value: "\(conv.messages.flatMap { $0.toolCalls }.count)")
+                    }
+
+                    if !conv.planEntries.isEmpty {
+                        PlanChecklistCard(entries: conv.planEntries)
+                    }
+
+                    let allTools = conv.messages.flatMap { $0.toolCalls }
+                    let subagents = allTools.filter { $0.isSubagentOrSwarm }
+                    let regularTools = allTools.filter { !$0.isSubagentOrSwarm }
+
+                    if !subagents.isEmpty {
+                        Text("子智能体与 Swarm (\(subagents.count))")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.purple)
+                        ForEach(subagents) { sa in
+                            ToolCallRowCard(tool: sa)
+                        }
+                    }
+
+                    Text("工具调用时间线 (\(regularTools.count))")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.secondary)
+
+                    if regularTools.isEmpty && subagents.isEmpty {
+                        Text("本线程暂无工具或子智能体活动。运行任务、使用 `/swarm` 或 `/browser` 时，实时进度将汇总于此。")
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                            .padding(.top, 4)
+                    } else {
+                        ForEach(regularTools) { tool in
+                            ToolCallRowCard(tool: tool)
+                        }
+                    }
+                }
+            }
+            .padding(12)
+        }
+    }
+
+    private func telemetryPill(title: String, value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value)
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .foregroundColor(.accentColor)
+            Text(title)
+                .font(.system(size: 10))
+                .foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 7)
+        .background(Color(NSColor.textBackgroundColor).opacity(0.8))
+        .cornerRadius(7)
+    }
+
+    // MARK: - Tab 5: Terminal & Protocol Logs
 
     private var terminalTab: some View {
         VStack(spacing: 0) {
@@ -309,8 +577,7 @@ struct InspectorPaneView: View {
                         appState.terminalOutput = ""
                     }
                 }) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 11.5))
+                    Image(systemName: "trash").font(.system(size: 11.5))
                 }
                 .buttonStyle(.borderless)
                 .help("清空输出")
